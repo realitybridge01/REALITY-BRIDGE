@@ -7,6 +7,9 @@ import { createRegistrationOptions, verifyRegistration, createPasswordlessAuthen
 import { issueIdentityRecoveryCodes, recoverIdentityWithCode } from "./engines/identity/recovery-repository.js";
 import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } from "./engines/identity/device-repository.js";
 import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
+import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvatar } from "./engines/avatar/repository.js";
+import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
+import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
@@ -146,6 +149,55 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (revokeMatch) {
       const revoked = await revokeIdentityAuthenticator(session.identityId, revokeMatch[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
+    }
+  }
+  if (req.url === "/v1/avatars" || /^\\/v1\\/avatars\\/[0-9a-f-]{36}(?:\\/revisions)?$/i.test(req.url ?? "")) {
+    const authorization=req.headers.authorization;
+    const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
+    const session=await findActiveSession(token);
+    if(!session) return json(res,401,{error:"unauthenticated"});
+    if(req.method==="GET"&&req.url==="/v1/avatars"){
+      return json(res,200,{avatars:await listAvatarsForIdentity(session.identityId)});
+    }
+    if(req.method==="POST"&&req.url==="/v1/avatars"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const validation=validateCreateAvatar({...((body&&typeof body==="object"&&!Array.isArray(body))?body as object:{}),identityId:session.identityId});
+      if(!validation.valid)return json(res,400,{error:"avatar_validation_failed",details:validation.errors});
+      try{return json(res,201,{avatar:await createAvatar(validation.value,session.identityId)});}
+      catch{return json(res,409,{error:"avatar_creation_conflict"});}
+    }
+    const match=(req.url??"").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})(\\/revisions)?$/i);
+    if(match&&req.method==="GET"&&match[2]){
+      return json(res,200,{revisions:await listAvatarRevisions(match[1],session.identityId)});
+    }
+    if(match&&req.method==="PATCH"&&!match[2]){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+      const input=body as Record<string,unknown>;
+      if(!Number.isSafeInteger(input.expectedVersion))return json(res,400,{error:"expected_version_required"});
+      try{
+        const avatar=await updateAvatarProfile({avatarId:match[1],identityId:session.identityId,actorIdentityId:session.identityId,
+          expectedVersion:input.expectedVersion as number,
+          ...(typeof input.displayName==="string"?{displayName:input.displayName}:{}),
+          ...(input.visibility==="private"||input.visibility==="unlisted"||input.visibility==="public"?{visibility:input.visibility}:{}),
+          ...(input.appearance&&typeof input.appearance==="object"&&!Array.isArray(input.appearance)?{appearance:input.appearance as Record<string,unknown>}:{}),
+          ...(input.assetManifest&&typeof input.assetManifest==="object"&&!Array.isArray(input.assetManifest)?{assetManifest:input.assetManifest as Record<string,unknown>}:{}),
+        });
+        return avatar?json(res,200,{avatar}):json(res,404,{error:"avatar_not_found"});
+      }catch(error){return json(res,error instanceof Error&&error.message==="avatar_version_conflict"?409:400,
+        {error:error instanceof Error?error.message:"avatar_update_failed"});}
+    }
+    if(match&&req.method==="POST"&&!match[2]&&req.url.endsWith("/default")){
+      const avatar=await setDefaultAvatar(match[1],session.identityId,session.identityId);
+      return avatar?json(res,200,{avatar}):json(res,404,{error:"avatar_not_found"});
+    }
+    if(match&&req.method==="POST"&&!match[2]&&req.url.endsWith("/activate")){
+      const avatar=await transitionAvatar(match[1],session.identityId,"active",session.identityId);
+      return avatar?json(res,200,{avatar}):json(res,409,{error:"avatar_transition_rejected"});
+    }
+    if(match&&req.method==="DELETE"&&!match[2]){
+      const avatar=await transitionAvatar(match[1],session.identityId,"archived",session.identityId);
+      return avatar?json(res,200,{avatar}):json(res,404,{error:"avatar_not_found"});
     }
   }
   if (req.url === "/v1/identity/step-up/options" || req.url === "/v1/identity/step-up/verify") {
