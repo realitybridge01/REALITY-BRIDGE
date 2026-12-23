@@ -9,6 +9,8 @@ import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } fro
 import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
 import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvatar } from "./engines/avatar/repository.js";
 import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
+import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
+import { validateCreateWorld } from "./engines/world/types.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { livenessPayload } from "./system/health.js";
 
@@ -149,6 +151,49 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (revokeMatch) {
       const revoked = await revokeIdentityAuthenticator(session.identityId, revokeMatch[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
+    }
+  }
+  if(req.url==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence))?$/i.test(req.url??"")){
+    const auth=req.headers.authorization;
+    const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
+    const session=await findActiveSession(token);
+    if(!session)return json(res,401,{error:"unauthenticated"});
+    if(req.method==="GET"&&req.url==="/v1/worlds")return json(res,200,{worlds:await listDiscoverableWorlds(session.identityId)});
+    if(req.method==="POST"&&req.url==="/v1/worlds"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
+      try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
+    }
+    const match=(req.url??"").match(/^\\/v1\\/worlds\\/([0-9a-f-]{36})(?:\\/(publish|maintenance|instances|enter|leave|presence))?$/i);
+    if(match){
+      const id=match[1],action=match[2];
+      if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
+      if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
+      if(req.method==="POST"&&action==="publish"||req.method==="POST"&&action==="maintenance"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        const expectedVersion=body&&typeof body==="object"?(body as Record<string,unknown>).expectedVersion:undefined;
+        if(!Number.isSafeInteger(expectedVersion))return json(res,400,{error:"expected_version_required"});
+        const next=action==="publish"?"published":"maintenance";
+        const world=await transitionWorld(id,session.identityId,next,expectedVersion as number);
+        return world?json(res,200,{world}):json(res,409,{error:"world_transition_conflict"});
+      }
+      if(req.method==="POST"&&action==="instances"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+        const x=body as Record<string,unknown>;
+        if(typeof x.instanceKey!=="string"||!/^[a-zA-Z0-9_-]{3,64}$/.test(x.instanceKey))return json(res,400,{error:"instance_key_invalid"});
+        try{return json(res,201,{instance:await createWorldInstance(id,session.identityId,x.instanceKey,typeof x.capacity==="number"?x.capacity:100,typeof x.regionId==="string"?x.regionId:null)});}catch{return json(res,409,{error:"instance_creation_failed"});}
+      }
+      if(req.method==="POST"&&action==="enter"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+        const x=body as Record<string,unknown>;
+        if(typeof x.instanceId!=="string"||typeof x.avatarId!=="string")return json(res,400,{error:"invalid_request"});
+        try{return json(res,201,{membership:await enterWorld(id,session.identityId,x.instanceId,x.avatarId)});}catch{return json(res,409,{error:"world_entry_rejected"});}
+      }
+      if(req.method==="POST"&&action==="leave"){
+        const left=await leaveWorld(id,session.identityId);return json(res,left?200:404,left?{left:true}:{error:"not_in_world"});
+      }
     }
   }
   if (req.url === "/v1/avatars" || /^\\/v1\\/avatars\\/[0-9a-f-]{36}(?:\\/(?:revisions|default|activate))?$/i.test(req.url ?? "")) {
