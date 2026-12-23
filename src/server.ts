@@ -4,6 +4,7 @@ import { findActiveSession, revokeSession } from "./engines/identity/session-rep
 import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
 import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engines/identity/authenticator-repository.js";
 import { createRegistrationOptions, verifyRegistration, createPasswordlessAuthenticationOptions, verifyPasswordlessAuthentication } from "./engines/identity/webauthn-service.js";
+import { issueIdentityRecoveryCodes, recoverIdentityWithCode } from "./engines/identity/recovery-repository.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
@@ -144,6 +145,34 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const revoked = await revokeIdentityAuthenticator(session.identityId, revokeMatch[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
     }
+  }
+  if (req.method === "POST" && req.url === "/v1/identity/recover") {
+    const allowed = await consumeLoginAttempt("identity-recovery", req.socket.remoteAddress ?? "unknown");
+    if (!allowed) return json(res, 429, { error: "rate_limited" });
+    let body: unknown;
+    try { body = await readJson(req); } catch { return json(res, 400, { error: "invalid_request" }); }
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof (body as Record<string, unknown>).code !== "string") {
+      return json(res, 400, { error: "invalid_request" });
+    }
+    try {
+      const recovered = await recoverIdentityWithCode((body as Record<string, string>).code);
+      if (!recovered) return json(res, 401, { error: "recovery_failed" });
+      return json(res, 200, { identity: { id: recovered.identityId }, session: {
+        id: recovered.sessionId, token: recovered.token, expiresAt: recovered.expiresAt,
+      }, nextStep: "register_new_passkey" });
+    } catch { return json(res, 503, { error: "recovery_unavailable" }); }
+  }
+  if (req.method === "POST" && req.url === "/v1/identity/recovery-codes") {
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    if (!session) return json(res, 401, { error: "unauthenticated" });
+    try {
+      const codes = await issueIdentityRecoveryCodes(session.identityId);
+      return json(res, 201, { codes, count: codes.length, expiresInDays: 365,
+        warning: "Store these codes offline. They are shown only once." });
+    } catch { return json(res, 400, { error: "recovery_codes_unavailable" }); }
   }
   if ((req.method === "GET" || req.method === "DELETE") && req.url === "/v1/identity/session") {
     const authorization = req.headers.authorization;
