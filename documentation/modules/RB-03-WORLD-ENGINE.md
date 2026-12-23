@@ -23,6 +23,8 @@ Own the persistent logical world, its spatial hierarchy, runtime instances and i
 - POST /v1/worlds/:id/leave — leave the world.
 - GET /v1/worlds/:id/presence — read current public presence or private owner presence.
 
+All endpoints derive the acting identity from the active bearer session. World creation, publishing, maintenance, instance creation, entry and exit are wired to the domain repository. Instance creation is owner-scoped; entry requires an active avatar owned by the entering identity.
+
 ## Consistency invariants
 - One active membership per identity and world.
 - A membership must bind an active avatar owned by that identity.
