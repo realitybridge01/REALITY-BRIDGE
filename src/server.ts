@@ -1,8 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { authenticateIdentity } from "./engines/identity/authentication.js";
 import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
-import { getDatabasePool } from "./system/database.js";
-import { checkDatabase, closeDatabase } from "./system/database.js";
+import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
@@ -67,6 +66,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       password: input.password,
       deviceLabel: typeof input.deviceLabel === "string" ? input.deviceLabel : null,
       requestId,
+      clientAddress: req.socket.remoteAddress ?? "unknown",
     });
     if (!result.authenticated) {
       return json(res, 401, { error: "invalid_credentials" });
