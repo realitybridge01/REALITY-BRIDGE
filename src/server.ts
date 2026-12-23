@@ -6,6 +6,7 @@ import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engin
 import { createRegistrationOptions, verifyRegistration, createPasswordlessAuthenticationOptions, verifyPasswordlessAuthentication } from "./engines/identity/webauthn-service.js";
 import { issueIdentityRecoveryCodes, recoverIdentityWithCode } from "./engines/identity/recovery-repository.js";
 import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } from "./engines/identity/device-repository.js";
+import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
@@ -146,6 +147,39 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const revoked = await revokeIdentityAuthenticator(session.identityId, revokeMatch[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
     }
+  }
+  if (req.url === "/v1/identity/step-up/options" || req.url === "/v1/identity/step-up/verify") {
+    const allowed = await consumeLoginAttempt(`step-up:${req.method}:${req.url}`, req.socket.remoteAddress ?? "unknown");
+    if (!allowed) return json(res, 429, { error: "rate_limited" });
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    if (!session) return json(res, 401, { error: "unauthenticated" });
+    let body: unknown;
+    try { body = await readJson(req); } catch { return json(res, 400, { error: "invalid_request" }); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "invalid_request" });
+    const input = body as Record<string, unknown>;
+    if (typeof input.operationCode !== "string" || typeof input.resourceBinding !== "string") {
+      return json(res, 400, { error: "invalid_request" });
+    }
+    if (req.method === "POST" && req.url === "/v1/identity/step-up/options") {
+      try {
+        return json(res, 200, await createStepUpOptions({ identityId: session.identityId,
+          sessionId: session.sessionId, operationCode: input.operationCode, resourceBinding: input.resourceBinding }));
+      } catch { return json(res, 400, { error: "step_up_unavailable" }); }
+    }
+    if (req.method === "POST" && req.url === "/v1/identity/step-up/verify") {
+      if (typeof input.challengeId !== "string" || !input.response || typeof input.response !== "object") {
+        return json(res, 400, { error: "invalid_request" });
+      }
+      try {
+        return json(res, 200, await verifyStepUp({ identityId: session.identityId,
+          sessionId: session.sessionId, challengeId: input.challengeId, operationCode: input.operationCode,
+          resourceBinding: input.resourceBinding, response: input.response }));
+      } catch { return json(res, 401, { error: "step_up_verification_failed" }); }
+    }
+    return json(res, 405, { error: "method_not_allowed" });
   }
   if (req.url === "/v1/identity/devices" || /^\\/v1\\/identity\\/devices\\/[0-9a-f-]{36}$/i.test(req.url ?? "")) {
     const allowed = await consumeLoginAttempt(`device:${req.method}:${req.url}`, req.socket.remoteAddress ?? "unknown");
