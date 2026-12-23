@@ -2,11 +2,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { authenticateIdentity } from "./engines/identity/authentication.js";
 import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
 import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
+import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engines/identity/authenticator-repository.js";
+import { createRegistrationOptions, verifyRegistration, createPasswordlessAuthenticationOptions, verifyPasswordlessAuthentication } from "./engines/identity/webauthn-service.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
-const MAX_BODY_BYTES = 8 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 
 function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -79,6 +81,67 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       },
       session: result.session,
     });
+  }
+  if (req.url?.startsWith("/v1/identity/authenticators/") ||
+      req.url === "/v1/identity/authenticators") {
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    const authenticated = Boolean(session);
+
+    if (req.method === "POST" && req.url === "/v1/identity/authenticators/authentication/options") {
+      try { return json(res, 200, await createPasswordlessAuthenticationOptions()); }
+      catch { return json(res, 503, { error: "passkey_unavailable" }); }
+    }
+    if (req.method === "POST" && req.url === "/v1/identity/authenticators/authentication/verify") {
+      let body: unknown;
+      try { body = await readJson(req); } catch { return json(res, 400, { error: "invalid_request" }); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "invalid_request" });
+      const input = body as Record<string, unknown>;
+      if (typeof input.challengeId !== "string" || !input.response || typeof input.response !== "object") {
+        return json(res, 400, { error: "invalid_request" });
+      }
+      try { return json(res, 200, await verifyPasswordlessAuthentication(input.challengeId, input.response)); }
+      catch { return json(res, 401, { error: "passkey_authentication_failed" }); }
+    }
+    if (!authenticated || !session) return json(res, 401, { error: "unauthenticated" });
+
+    if (req.method === "POST" && req.url === "/v1/identity/authenticators/registration/options") {
+      let body: unknown;
+      try { body = await readJson(req); } catch { return json(res, 400, { error: "invalid_request" }); }
+      const deviceLabel = body && typeof body === "object" && !Array.isArray(body)
+        ? (body as Record<string, unknown>).deviceLabel : null;
+      if (deviceLabel !== null && deviceLabel !== undefined && typeof deviceLabel !== "string") {
+        return json(res, 400, { error: "invalid_request" });
+      }
+      try { return json(res, 200, await createRegistrationOptions(session.identityId, deviceLabel as string | null)); }
+      catch { return json(res, 400, { error: "passkey_registration_unavailable" }); }
+    }
+    if (req.method === "POST" && req.url === "/v1/identity/authenticators/registration/verify") {
+      let body: unknown;
+      try { body = await readJson(req); } catch { return json(res, 400, { error: "invalid_request" }); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "invalid_request" });
+      const input = body as Record<string, unknown>;
+      if (typeof input.challengeId !== "string" || !input.response || typeof input.response !== "object" ||
+          (input.deviceLabel !== undefined && input.deviceLabel !== null && typeof input.deviceLabel !== "string")) {
+        return json(res, 400, { error: "invalid_request" });
+      }
+      try {
+        const authenticator = await verifyRegistration(session.identityId, input.challengeId,
+          input.response, typeof input.deviceLabel === "string" ? input.deviceLabel : null);
+        return json(res, 201, { authenticator });
+      } catch { return json(res, 400, { error: "passkey_registration_failed" }); }
+    }
+    if (req.method === "GET" && req.url === "/v1/identity/authenticators") {
+      return json(res, 200, { authenticators: await listIdentityAuthenticators(session.identityId) });
+    }
+    const revokeMatch = req.method === "DELETE"
+      ? req.url.match(/^\/v1\/identity\/authenticators\/([0-9a-f-]{36})$/i) : null;
+    if (revokeMatch) {
+      const revoked = await revokeIdentityAuthenticator(session.identityId, revokeMatch[1]);
+      return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
+    }
   }
   if ((req.method === "GET" || req.method === "DELETE") && req.url === "/v1/identity/session") {
     const authorization = req.headers.authorization;
