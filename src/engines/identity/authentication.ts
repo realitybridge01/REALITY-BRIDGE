@@ -30,7 +30,7 @@ export function normalizeLoginIdentifier(value: unknown): string | null {
   return normalized;
 }
 
-async function consumeLoginAttempt(identifier: string, clientAddress: string): Promise<boolean> {
+export async function consumeLoginAttempt(identifier: string, clientAddress: string): Promise<boolean> {
   const bucketHash = createHash("sha256")
     .update(identifier + "\\0" + clientAddress, "utf8")
     .digest("hex");
