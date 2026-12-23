@@ -1,4 +1,5 @@
 import { getDatabasePool } from "../../system/database.js";
+import { appendAuditEventInTransaction } from "../audit/repository.js";
 import { issueSessionToken, hashSessionToken } from "./sessions.js";
 
 export interface CreatedSession {
@@ -12,7 +13,10 @@ export async function createSession(
   deviceLabel: string | null = null,
 ): Promise<CreatedSession> {
   const issued = issueSessionToken();
-  const result = await getDatabasePool().query<{ id: string; expires_at: Date }>(
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+  const result = await client.query<{ id: string; expires_at: Date }>(
     `INSERT INTO rb_identity_sessions (identity_id, token_hash, expires_at, device_label)
      SELECT id, $2, $3, $4
      FROM rb_identities
@@ -22,7 +26,13 @@ export async function createSession(
   );
   const row = result.rows[0];
   if (!row) throw new Error("identity_not_active_or_not_found");
+  await appendAuditEventInTransaction(client, { subjectIdentityId: identityId, eventType: "identity.session.created", outcome: "success", source: "identity-engine", metadata: { sessionId: row.id } });
+  await client.query("COMMIT");
   return { sessionId: row.id, token: issued.token, expiresAt: row.expires_at.toISOString() };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+    throw error;
+  } finally { client.release(); }
 }
 
 export async function findActiveSession(token: string): Promise<{
@@ -61,19 +71,30 @@ export async function findActiveSession(token: string): Promise<{
 export async function revokeSession(token: string): Promise<boolean> {
   const tokenHash = hashSessionToken(token);
   if (!tokenHash) return false;
-  const result = await getDatabasePool().query(
-    `UPDATE rb_identity_sessions SET revoked_at = now()
-     WHERE token_hash = $1 AND revoked_at IS NULL`,
-    [tokenHash],
-  );
-  return result.rowCount === 1;
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{ identity_id: string }>(
+      `UPDATE rb_identity_sessions SET revoked_at = now()
+       WHERE token_hash = $1 AND revoked_at IS NULL RETURNING identity_id`, [tokenHash]);
+    const row = result.rows[0];
+    if (row) await appendAuditEventInTransaction(client, { subjectIdentityId: row.identity_id, eventType: "identity.session.revoked", outcome: "success", source: "identity-engine" });
+    await client.query("COMMIT");
+    return result.rowCount === 1;
+  } catch (error) { try { await client.query("ROLLBACK"); } catch { /* preserve original error */ } throw error; }
+  finally { client.release(); }
 }
 
 export async function revokeAllIdentitySessions(identityId: string): Promise<number> {
-  const result = await getDatabasePool().query(
-    `UPDATE rb_identity_sessions SET revoked_at = now()
-     WHERE identity_id = $1 AND revoked_at IS NULL`,
-    [identityId],
-  );
-  return result.rowCount ?? 0;
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `UPDATE rb_identity_sessions SET revoked_at = now()
+       WHERE identity_id = $1 AND revoked_at IS NULL`, [identityId]);
+    if ((result.rowCount ?? 0) > 0) await appendAuditEventInTransaction(client, { subjectIdentityId: identityId, eventType: "identity.sessions.revoked_all", outcome: "success", source: "identity-engine", metadata: { count: result.rowCount ?? 0 } });
+    await client.query("COMMIT");
+    return result.rowCount ?? 0;
+  } catch (error) { try { await client.query("ROLLBACK"); } catch { /* preserve original error */ } throw error; }
+  finally { client.release(); }
 }
