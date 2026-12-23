@@ -1,6 +1,6 @@
 # RB-02 — Avatar Engine
 
-Status: initial domain and persistence foundation implemented; API integration and runtime verification pending.
+Status: domain persistence, authenticated owner-scoped API, human canonical-avatar constraint, optimistic profile updates and revision history implemented. Runtime verification and renderer/world integration remain pending.
 
 ## Purpose
 An identity is the principal; an avatar is an embodiment owned by that principal. A human or artificial identity may own multiple avatars, with at most one non-archived default avatar.
@@ -20,8 +20,22 @@ Implemented repository operations: validate input; create for an active identity
 
 Repository methods are persistence primitives, not authorization boundaries. A future application/API layer must derive actor identity from a validated session and enforce ownership or explicit permissions. Never trust actor IDs from request bodies.
 
+## Application/API layer
+The authenticated API derives the owner and actor exclusively from the active bearer session:
+- POST /v1/avatars — create an avatar owned by the current identity.
+- GET /v1/avatars — list the current identity's avatars.
+- PATCH /v1/avatars/:id — update profile fields with mandatory expectedVersion.
+- GET /v1/avatars/:id/revisions — retrieve up to 100 prior profile revisions.
+- POST /v1/avatars/:id/default — select the default embodiment.
+- POST /v1/avatars/:id/activate — activate a draft.
+- DELETE /v1/avatars/:id — archive an embodiment.
+
+Human identity constraint: migration 012 installs a database trigger preventing more than one non-archived avatar for a human identity. Artificial identities retain the multi-avatar capability. The constraint is enforced in PostgreSQL, not merely in the API. Existing duplicate human avatars, if any, are not silently deleted or merged; they require an explicit reconciliation before the migration is applied.
+
+Profile updates use optimistic concurrency through expectedVersion. The previous profile snapshot is written to rb_avatar_revisions in the same transaction as the update and audit event. Asset manifests remain logical references, not uploaded binary assets.
+
 ## Deferred
-Avatar editor, renderer adapters (Unreal/Three.js), rig/skeleton formats, asset upload/scanning/CDN, animation pipeline, marketplace, cosmetics, ownership transfer, cross-platform compatibility and moderation of public assets.
+Avatar editor, renderer adapters (Unreal/Three.js), rig/skeleton formats, asset upload/scanning/CDN, animation pipeline, marketplace, cosmetics, ownership transfer, cross-platform compatibility, public asset moderation and RB-03 world instantiation.
 
 ## Acceptance criteria
 1. Every avatar has an active identity owner at creation.
@@ -33,4 +47,4 @@ Avatar editor, renderer adapters (Unreal/Three.js), rig/skeleton formats, asset 
 7. Public APIs must enforce session-derived authorization before exposure.
 
 ## Next milestone
-Build the Avatar Application/API layer with session-derived actor context, owner-scoped operations, optimistic version checks and a renderer-neutral avatar descriptor. Then integrate RB-02 with RB-03 World Engine so avatars can be instantiated in persistent worlds.
+Start RB-03 World Engine as a complete persistent-world vertical slice and define the runtime contract that instantiates the canonical avatar into a world.
