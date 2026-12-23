@@ -1,13 +1,31 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { authenticateIdentity } from "./engines/identity/authentication.js";
 import { checkDatabase, closeDatabase } from "./system/database.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
+const MAX_BODY_BYTES = 8 * 1024;
 
 function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) throw new Error("request_body_too_large");
+    chunks.push(buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new Error("invalid_json");
+  }
 }
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -23,6 +41,43 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       dependencies: { postgres },
     });
   }
+  if (req.method === "POST" && req.url === "/v1/identity/authenticate") {
+    let body: unknown;
+    try {
+      body = await readJson(req);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "invalid_json";
+      return json(res, code === "request_body_too_large" ? 413 : 400, { error: code });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json(res, 400, { error: "invalid_request" });
+    }
+    const input = body as Record<string, unknown>;
+    if (typeof input.identifier !== "string" || typeof input.password !== "string" ||
+        (input.deviceLabel !== undefined && input.deviceLabel !== null && typeof input.deviceLabel !== "string")) {
+      return json(res, 400, { error: "invalid_request" });
+    }
+    const requestIdHeader = req.headers["x-request-id"];
+    const requestId = typeof requestIdHeader === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(requestIdHeader)
+      ? requestIdHeader : null;
+    const result = await authenticateIdentity({
+      identifier: input.identifier,
+      password: input.password,
+      deviceLabel: typeof input.deviceLabel === "string" ? input.deviceLabel : null,
+      requestId,
+    });
+    if (!result.authenticated) {
+      return json(res, 401, { error: "invalid_credentials" });
+    }
+    return json(res, 200, {
+      identity: {
+        id: result.identityId,
+        handle: result.handle,
+        displayName: result.displayName,
+      },
+      session: result.session,
+    });
+  }
   json(res, 404, { error: "not_found" });
 }
 
@@ -31,7 +86,7 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, host, () => {
-  process.stdout.write(`REALITY BRIDGE API listening on http://${host}:${port}\n`);
+  process.stdout.write(`REALITY BRIDGE API listening on http://${host}:${port}\\n`);
 });
 
 let shuttingDown = false;
