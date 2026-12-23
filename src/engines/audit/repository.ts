@@ -69,45 +69,52 @@ function validateInput(input: AppendAuditEventInput): void {
   if (Object.keys(metadata).some((key) => forbidden.test(key))) throw new Error("sensitive_audit_metadata_key");
 }
 
-export async function appendAuditEvent(input: AppendAuditEventInput): Promise<AuditEvent> {
+export async function appendAuditEventInTransaction(
+  client: import("pg").PoolClient,
+  input: AppendAuditEventInput,
+): Promise<AuditEvent> {
   validateInput(input);
-  const db = getDatabasePool();
-  const client = await db.connect();
+  // Transaction-scoped global lock prevents concurrent chain forks.
+  await client.query("SELECT pg_advisory_xact_lock(824731905)");
+  const previous = await client.query<{ event_hash: string | null }>(
+    "SELECT event_hash FROM rb_audit_events ORDER BY sequence DESC LIMIT 1",
+  );
+  const event: AuditHashInput = {
+    id: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    actorIdentityId: input.actorIdentityId ?? null,
+    subjectIdentityId: input.subjectIdentityId ?? null,
+    eventType: input.eventType,
+    outcome: input.outcome,
+    requestId: input.requestId ?? null,
+    source: input.source,
+    metadata: input.metadata ?? {},
+    previousHash: previous.rows[0]?.event_hash ?? null,
+  };
+  const eventHash = calculateAuditHash(event);
+  const inserted = await client.query<AuditRow>(
+    `INSERT INTO rb_audit_events
+      (id, occurred_at, actor_identity_id, subject_identity_id, event_type,
+       outcome, request_id, source, metadata, previous_hash, event_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+     RETURNING sequence, id, occurred_at, actor_identity_id, subject_identity_id,
+       event_type, outcome, request_id, source, metadata, previous_hash, event_hash`,
+    [event.id, event.occurredAt, event.actorIdentityId, event.subjectIdentityId,
+     event.eventType, event.outcome, event.requestId, event.source,
+     JSON.stringify(event.metadata), event.previousHash, eventHash],
+  );
+  const row = inserted.rows[0];
+  if (!row) throw new Error("audit_insert_failed");
+  return toAuditEvent(row);
+}
+
+export async function appendAuditEvent(input: AppendAuditEventInput): Promise<AuditEvent> {
+  const client = await getDatabasePool().connect();
   try {
     await client.query("BEGIN");
-    // One transaction-scoped lock serializes the global hash chain.
-    await client.query("SELECT pg_advisory_xact_lock(824731905)");
-    const previous = await client.query<{ event_hash: string | null }>(
-      "SELECT event_hash FROM rb_audit_events ORDER BY sequence DESC LIMIT 1",
-    );
-    const event: AuditHashInput = {
-      id: randomUUID(),
-      occurredAt: new Date().toISOString(),
-      actorIdentityId: input.actorIdentityId ?? null,
-      subjectIdentityId: input.subjectIdentityId ?? null,
-      eventType: input.eventType,
-      outcome: input.outcome,
-      requestId: input.requestId ?? null,
-      source: input.source,
-      metadata: input.metadata ?? {},
-      previousHash: previous.rows[0]?.event_hash ?? null,
-    };
-    const eventHash = calculateAuditHash(event);
-    const inserted = await client.query<AuditRow>(
-      `INSERT INTO rb_audit_events
-        (id, occurred_at, actor_identity_id, subject_identity_id, event_type,
-         outcome, request_id, source, metadata, previous_hash, event_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
-       RETURNING sequence, id, occurred_at, actor_identity_id, subject_identity_id,
-         event_type, outcome, request_id, source, metadata, previous_hash, event_hash`,
-      [event.id, event.occurredAt, event.actorIdentityId, event.subjectIdentityId,
-       event.eventType, event.outcome, event.requestId, event.source,
-       JSON.stringify(event.metadata), event.previousHash, eventHash],
-    );
-    const row = inserted.rows[0];
-    if (!row) throw new Error("audit_insert_failed");
+    const event = await appendAuditEventInTransaction(client, input);
     await client.query("COMMIT");
-    return toAuditEvent(row);
+    return event;
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch { /* preserve original failure */ }
     throw error;
