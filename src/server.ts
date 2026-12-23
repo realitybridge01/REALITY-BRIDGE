@@ -5,6 +5,7 @@ import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database
 import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engines/identity/authenticator-repository.js";
 import { createRegistrationOptions, verifyRegistration, createPasswordlessAuthenticationOptions, verifyPasswordlessAuthentication } from "./engines/identity/webauthn-service.js";
 import { issueIdentityRecoveryCodes, recoverIdentityWithCode } from "./engines/identity/recovery-repository.js";
+import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } from "./engines/identity/device-repository.js";
 import { livenessPayload } from "./system/health.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
@@ -145,6 +146,29 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const revoked = await revokeIdentityAuthenticator(session.identityId, revokeMatch[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
     }
+  }
+  if (req.url === "/v1/identity/devices" || /^\\/v1\\/identity\\/devices\\/[0-9a-f-]{36}$/i.test(req.url ?? "")) {
+    const allowed = await consumeLoginAttempt(`device:${req.method}:${req.url}`, req.socket.remoteAddress ?? "unknown");
+    if (!allowed) return json(res, 429, { error: "rate_limited" });
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === "string" && authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    if (!session) return json(res, 401, { error: "unauthenticated" });
+    if (req.method === "GET" && req.url === "/v1/identity/devices") {
+      return json(res, 200, { devices: await listIdentityDevices(session.identityId, session.sessionId) });
+    }
+    if (req.method === "POST" && req.url === "/v1/identity/devices") {
+      let body: unknown;
+      try { body = await readJson(req); } catch { return json(res, 400, { error: "invalid_request" }); }
+      try { return json(res, 201, { device: await registerIdentityDevice(session.identityId, session.sessionId, body) }); }
+      catch { return json(res, 400, { error: "device_registration_failed" }); }
+    }
+    const match = req.method === "DELETE" ? req.url.match(/^\\/v1\\/identity\\/devices\\/([0-9a-f-]{36})$/i) : null;
+    if (match) {
+      const revoked = await revokeIdentityDevice(session.identityId, match[1]);
+      return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "device_not_found" });
+    }
+    return json(res, 405, { error: "method_not_allowed" });
   }
   if (req.method === "POST" && req.url === "/v1/identity/recover") {
     const allowed = await consumeLoginAttempt("identity-recovery", req.socket.remoteAddress ?? "unknown");
