@@ -1,7 +1,7 @@
 import { getDatabasePool } from "../../system/database.js";
 import { appendAuditEventInTransaction } from "../audit/repository.js";
 import {
-  createWebAuthnChallenge, validateNewAuthenticator,
+  createWebAuthnChallenge, hashWebAuthnChallenge, validateNewAuthenticator,
   type AuthenticatorChallengePurpose, type AuthenticatorRecord,
 } from "./authenticators.js";
 
@@ -48,7 +48,6 @@ export async function consumeAuthenticatorChallenge(
   challenge: string,
   purpose: AuthenticatorChallengePurpose,
 ): Promise<ChallengeContext | null> {
-  const { hashWebAuthnChallenge } = await import("./authenticators.js");
   let challengeHash: string;
   try { challengeHash = hashWebAuthnChallenge(challenge); } catch { return null; }
   const result = await getDatabasePool().query<{
@@ -156,6 +155,65 @@ export async function revokeIdentityAuthenticator(identityId: string, authentica
     }
     await client.query("COMMIT");
     return result.rowCount === 1;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+    throw error;
+  } finally { client.release(); }
+}
+
+/**
+ * Persists a verified assertion's counter and use metadata.
+ * Returns false when the credential is no longer active or the counter indicates a possible clone.
+ */
+export async function recordVerifiedAuthenticatorUse(input: {
+  authenticatorId: string;
+  identityId: string;
+  newSignCount: number;
+  backedUp: boolean;
+}): Promise<boolean> {
+  if (!Number.isSafeInteger(input.newSignCount) || input.newSignCount < 0) {
+    throw new Error("authenticator_sign_count_invalid");
+  }
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const selected = await client.query<{ sign_count: string }>(
+      `SELECT sign_count FROM rb_authenticators
+       WHERE id = $1 AND identity_id = $2 AND status = 'active'
+       FOR UPDATE`, [input.authenticatorId, input.identityId],
+    );
+    const current = selected.rows[0];
+    if (!current) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+    const previousCount = Number(current.sign_count);
+    const counterAnomaly = previousCount > 0 && input.newSignCount <= previousCount;
+    if (counterAnomaly) {
+      await client.query(
+        `UPDATE rb_authenticators SET status = 'compromised', revoked_at = now()
+         WHERE id = $1`, [input.authenticatorId],
+      );
+      await appendAuditEventInTransaction(client, {
+        subjectIdentityId: input.identityId, eventType: "identity.authenticator.counter_anomaly",
+        outcome: "denied", source: "identity-engine",
+        metadata: { authenticatorId: input.authenticatorId, previousCount, receivedCount: input.newSignCount },
+      });
+      await client.query("COMMIT");
+      return false;
+    }
+    await client.query(
+      `UPDATE rb_authenticators
+       SET sign_count = $2, backed_up = $3, last_used_at = now()
+       WHERE id = $1`, [input.authenticatorId, input.newSignCount, input.backedUp],
+    );
+    await appendAuditEventInTransaction(client, {
+      subjectIdentityId: input.identityId, eventType: "identity.authenticator.used",
+      outcome: "success", source: "identity-engine",
+      metadata: { authenticatorId: input.authenticatorId, backedUp: input.backedUp },
+    });
+    await client.query("COMMIT");
+    return true;
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
     throw error;
