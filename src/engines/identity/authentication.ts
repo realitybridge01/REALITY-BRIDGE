@@ -16,6 +16,7 @@ export interface AuthenticationInput {
   password: string;
   deviceLabel?: string | null;
   requestId?: string | null;
+  clientAddress?: string;
 }
 
 export type AuthenticationResult =
@@ -29,10 +30,9 @@ export function normalizeLoginIdentifier(value: unknown): string | null {
   return normalized;
 }
 
-
 async function consumeLoginAttempt(identifier: string, clientAddress: string): Promise<boolean> {
   const bucketHash = createHash("sha256")
-    .update(`${identifier}\\0${clientAddress}`, "utf8")
+    .update(identifier + "\\0" + clientAddress, "utf8")
     .digest("hex");
   const result = await getDatabasePool().query<{ attempts: number }>(
     `INSERT INTO rb_auth_rate_limits
@@ -60,7 +60,8 @@ async function consumeLoginAttempt(identifier: string, clientAddress: string): P
   );
   return result.rows.length === 1 && result.rows[0].attempts <= LOGIN_MAX_ATTEMPTS;
 }
-\nasync function recordFailure(requestId?: string | null): Promise<void> {
+
+async function recordFailure(requestId?: string | null): Promise<void> {
   await appendAuditEvent({
     eventType: "identity.login.failed",
     outcome: "failure",
@@ -70,10 +71,7 @@ async function consumeLoginAttempt(identifier: string, clientAddress: string): P
   });
 }
 
-/**
- * Returns the same public failure for unknown identifiers, wrong passwords,
- * and inactive identities. The identifier and password are never written to audit.
- */
+/** Unknown identifiers, wrong passwords, and inactive identities share one public failure result. */
 export async function authenticateIdentity(input: AuthenticationInput): Promise<AuthenticationResult> {
   const identifier = normalizeLoginIdentifier(input.identifier);
   if (!identifier || typeof input.password !== "string" ||
@@ -82,7 +80,12 @@ export async function authenticateIdentity(input: AuthenticationInput): Promise<
     return { authenticated: false };
   }
 
-  if (!await consumeLoginAttempt(identifier, input.clientAddress ?? "unknown")) {\n    await recordFailure(input.requestId);\n    return { authenticated: false };\n  }\n\n  const found = await getDatabasePool().query<{
+  if (!await consumeLoginAttempt(identifier, input.clientAddress ?? "unknown")) {
+    await recordFailure(input.requestId);
+    return { authenticated: false };
+  }
+
+  const found = await getDatabasePool().query<{
     id: string;
     status: string;
     handle: string;
