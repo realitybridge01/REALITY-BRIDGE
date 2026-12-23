@@ -163,7 +163,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try { return json(res, 201, { device: await registerIdentityDevice(session.identityId, session.sessionId, body) }); }
       catch { return json(res, 400, { error: "device_registration_failed" }); }
     }
-    const match = req.method === "DELETE" ? req.url.match(/^\\/v1\\/identity\\/devices\\/([0-9a-f-]{36})$/i) : null;
+    const match = req.method === "DELETE" ? (req.url ?? "").match(/^\\/v1\\/identity\\/devices\\/([0-9a-f-]{36})$/i) : null;
     if (match) {
       const revoked = await revokeIdentityDevice(session.identityId, match[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "device_not_found" });
