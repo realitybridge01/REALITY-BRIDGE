@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS rb_identity_roles (
   expires_at TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ,
   revoked_by UUID REFERENCES rb_identities(id) ON DELETE RESTRICT,
+  CHECK (identity_id <> granted_by),
   CHECK (expires_at IS NULL OR expires_at > granted_at),
   CHECK (revoked_by IS NULL OR revoked_at IS NOT NULL)
 );
