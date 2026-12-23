@@ -58,7 +58,13 @@ function validateInput(input: AppendAuditEventInput): void {
   if (!/^[a-z][a-z0-9_.-]{1,63}$/.test(input.source)) throw new Error("invalid_audit_source");
   if (input.requestId && input.requestId.length > 128) throw new Error("invalid_audit_request_id");
   const metadata = input.metadata ?? {};
-  if (JSON.stringify(metadata).length > 4096) throw new Error("audit_metadata_too_large");
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(metadata);
+  } catch {
+    throw new Error("invalid_audit_metadata");
+  }
+  if (typeof serialized !== "string" || serialized.length > 4096) throw new Error("audit_metadata_too_large");
   const forbidden = /password|credential|secret|token|authorization|cookie|private.?key/i;
   if (Object.keys(metadata).some((key) => forbidden.test(key))) throw new Error("sensitive_audit_metadata_key");
 }
