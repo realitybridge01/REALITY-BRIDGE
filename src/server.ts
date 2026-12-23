@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { authenticateIdentity } from "./engines/identity/authentication.js";
+import { authenticateIdentity, consumeLoginAttempt } from "./engines/identity/authentication.js";
 import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
 import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
 import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engines/identity/authenticator-repository.js";
@@ -84,6 +84,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   if (req.url?.startsWith("/v1/identity/authenticators/") ||
       req.url === "/v1/identity/authenticators") {
+    const passkeyRateAllowed = await consumeLoginAttempt(`passkey:${req.method}:${req.url}`, req.socket.remoteAddress ?? "unknown");
+    if (!passkeyRateAllowed) return json(res, 429, { error: "rate_limited" });
     const authorization = req.headers.authorization;
     const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
       ? authorization.slice(7).trim() : "";
