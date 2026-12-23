@@ -39,3 +39,8 @@ FOR EACH ROW EXECUTE FUNCTION rb_reject_audit_mutation();
 
 COMMENT ON TABLE rb_audit_events IS
   'Append-only security and operational audit log. Hash chain is computed by the application under a transaction-scoped advisory lock. Database owners/superusers remain trusted and can bypass controls.';
+
+DROP TRIGGER IF EXISTS rb_audit_events_no_truncate ON rb_audit_events;
+CREATE TRIGGER rb_audit_events_no_truncate
+BEFORE TRUNCATE ON rb_audit_events
+FOR EACH STATEMENT EXECUTE FUNCTION rb_reject_audit_mutation();
