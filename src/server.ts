@@ -151,7 +151,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
     }
   }
-  if (req.url === "/v1/avatars" || /^\\/v1\\/avatars\\/[0-9a-f-]{36}(?:\\/revisions)?$/i.test(req.url ?? "")) {
+  if (req.url === "/v1/avatars" || /^\\/v1\\/avatars\\/[0-9a-f-]{36}(?:\\/(?:revisions|default|activate))?$/i.test(req.url ?? "")) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -166,7 +166,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try{return json(res,201,{avatar:await createAvatar(validation.value,session.identityId)});}
       catch{return json(res,409,{error:"avatar_creation_conflict"});}
     }
-    const match=(req.url??"").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})(\\/revisions)?$/i);
+    const match=(req.url??"").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})(\\/(revisions|default|activate))?$/i);
     if(match&&req.method==="GET"&&match[2]==="revisions"){
       return json(res,200,{revisions:await listAvatarRevisions(match[1],session.identityId)});
     }
