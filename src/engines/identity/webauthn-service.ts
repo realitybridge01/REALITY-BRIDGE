@@ -4,6 +4,7 @@ import {
 } from "@simplewebauthn/server";
 import { getDatabasePool } from "../../system/database.js";
 import { issueSessionToken } from "./sessions.js";
+import { validateWebAuthnRelyingParty } from "./authenticators.js";
 import {
   consumeAuthenticatorChallenge, issueAuthenticatorChallenge,
   recordVerifiedAuthenticatorUse, registerVerifiedAuthenticator,
@@ -14,7 +15,9 @@ function webAuthnConfig(): { rpId: string; rpName: string; origin: string } {
   const rpName = process.env.RB_WEBAUTHN_RP_NAME ?? "REALITY BRIDGE";
   const origin = process.env.RB_WEBAUTHN_ORIGIN;
   if (!rpId || !origin) throw new Error("webauthn_not_configured");
-  return { rpId, rpName, origin };
+  const validated = validateWebAuthnRelyingParty(rpId, origin);
+  if (!validated.valid) throw new Error("webauthn_configuration_invalid");
+  return { rpId: validated.rpId, rpName, origin: validated.origin };
 }
 
 export async function createRegistrationOptions(identityId: string, deviceLabel?: string | null) {
