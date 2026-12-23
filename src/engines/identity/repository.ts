@@ -1,5 +1,6 @@
 import type { QueryResultRow } from "pg";
 import { getDatabasePool } from "../../system/database.js";
+import { appendAuditEventInTransaction } from "../audit/repository.js";
 import { assertIdentityStatusTransition } from "./lifecycle.js";
 import type { CreateIdentityInput, IdentityRecord, IdentityStatus, IdentityType } from "./types.js";
 
@@ -62,10 +63,11 @@ export async function createIdentity(input: CreateIdentityInput): Promise<Identi
     );
     const row = result.rows[0];
     if (!row) throw new Error("identity_read_after_create_failed");
+    await appendAuditEventInTransaction(client, { subjectIdentityId: id, eventType: "identity.created", outcome: "success", source: "identity-engine", metadata: { identityType: input.identityType } });
     await client.query("COMMIT");
     return toIdentity(row);
   } catch (error) {
-    await client.query("ROLLBACK");
+    try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
     throw error;
   } finally {
     client.release();
@@ -112,10 +114,11 @@ export async function updateIdentityStatus(
       SELECT_IDENTITY + " WHERE i.id = $1",
       [id],
     );
+    await appendAuditEventInTransaction(client, { subjectIdentityId: id, eventType: "identity.status.changed", outcome: "success", source: "identity-engine", metadata: { previousStatus: expected, nextStatus: next } });
     await client.query("COMMIT");
     return result.rows[0] ? toIdentity(result.rows[0]) : null;
   } catch (error) {
-    await client.query("ROLLBACK");
+    try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
     throw error;
   } finally {
     client.release();
