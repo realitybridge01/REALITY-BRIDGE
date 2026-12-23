@@ -1,5 +1,6 @@
 import type { QueryResultRow } from "pg";
 import { getDatabasePool } from "../../system/database.js";
+import { assertIdentityStatusTransition } from "./lifecycle.js";
 import type { CreateIdentityInput, IdentityRecord, IdentityStatus, IdentityType } from "./types.js";
 
 interface IdentityRow extends QueryResultRow {
@@ -92,6 +93,7 @@ export async function updateIdentityStatus(
   expected: IdentityStatus,
   next: IdentityStatus,
 ): Promise<IdentityRecord | null> {
+  assertIdentityStatusTransition(expected, next);
   const db = getDatabasePool();
   const client = await db.connect();
   try {
