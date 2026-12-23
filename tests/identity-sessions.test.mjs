@@ -19,5 +19,5 @@ test("session tokens expire after the configured absolute lifetime", () => {
 
 test("malformed session tokens are rejected before database lookup", () => {
   assert.equal(hashSessionToken("invalid"), null);
-  assert.equal(hashSessionToken("x".repeat(43)), null);
+  assert.equal(hashSessionToken("!".repeat(43)), null);
 });
