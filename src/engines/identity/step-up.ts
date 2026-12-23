@@ -90,26 +90,28 @@ export async function verifyStepUp(input: {
     const raw=randomBytes(32).toString("base64url");
     const grantHash=hash(raw);
     const grantId=randomBytes(16).toString("hex");
-    await getDatabasePool().query(
-      `INSERT INTO rb_step_up_grants
-       (id,grant_hash,identity_id,session_id,operation_code,resource_binding_hash,expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,now()+interval '2 minutes')`,
-      [grantId,grantHash,input.identityId,input.sessionId,input.operationCode,ctx.resource_binding_hash]);
-    await appendAuditEventInTransactionForGrant(input.identityId,grantId,input.operationCode);
+    const grantClient=await getDatabasePool().connect();
+    try {
+      await grantClient.query("BEGIN");
+      await grantClient.query(
+        `INSERT INTO rb_step_up_grants
+         (id,grant_hash,identity_id,session_id,operation_code,resource_binding_hash,expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,now()+interval '2 minutes')`,
+        [grantId,grantHash,input.identityId,input.sessionId,input.operationCode,ctx.resource_binding_hash]);
+      await appendAuditEventInTransaction(grantClient,{
+        subjectIdentityId:input.identityId,eventType:"identity.step_up.grant_issued",outcome:"success",
+        source:"identity-engine",metadata:{grantId,operationCode:input.operationCode,expiresInSeconds:120},
+      });
+      await grantClient.query("COMMIT");
+    } catch(error) {
+      try { await grantClient.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally { grantClient.release(); }
     return { grant:raw, expiresInSeconds:120 };
   } catch(error) {
     try { await client.query("ROLLBACK"); } catch {}
     throw error;
   } finally { client.release(); }
-}
-
-async function appendAuditEventInTransactionForGrant(identityId:string,grantId:string,operationCode:string) {
-  const db=await getDatabasePool().connect();
-  try { await db.query("BEGIN"); await appendAuditEventInTransaction(db,{
-    subjectIdentityId:identityId,eventType:"identity.step_up.grant_issued",outcome:"success",
-    source:"identity-engine",metadata:{grantId,operationCode,expiresInSeconds:120},
-  }); await db.query("COMMIT"); }
-  catch(error){try{await db.query("ROLLBACK");}catch{} throw error;} finally{db.release();}
 }
 
 /** Call this with the transaction client that also performs the protected operation. */
