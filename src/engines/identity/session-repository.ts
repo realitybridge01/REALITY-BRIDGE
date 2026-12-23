@@ -16,19 +16,22 @@ export async function createSession(
   const client = await getDatabasePool().connect();
   try {
     await client.query("BEGIN");
-  const result = await client.query<{ id: string; expires_at: Date }>(
-    `INSERT INTO rb_identity_sessions (identity_id, token_hash, expires_at, device_label)
-     SELECT id, $2, $3, $4
-     FROM rb_identities
-     WHERE id = $1 AND status = 'active'
-     RETURNING id, expires_at`,
-    [identityId, issued.tokenHash, issued.expiresAt, deviceLabel],
-  );
-  const row = result.rows[0];
-  if (!row) throw new Error("identity_not_active_or_not_found");
-  await appendAuditEventInTransaction(client, { subjectIdentityId: identityId, eventType: "identity.session.created", outcome: "success", source: "identity-engine", metadata: { sessionId: row.id } });
-  await client.query("COMMIT");
-  return { sessionId: row.id, token: issued.token, expiresAt: row.expires_at.toISOString() };
+    const result = await client.query<{ id: string; expires_at: Date }>(
+      `INSERT INTO rb_identity_sessions (identity_id, token_hash, expires_at, device_label)
+       SELECT id, $2, $3, $4
+       FROM rb_identities
+       WHERE id = $1 AND status = 'active'
+       RETURNING id, expires_at`,
+      [identityId, issued.tokenHash, issued.expiresAt, deviceLabel],
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error("identity_not_active_or_not_found");
+    await appendAuditEventInTransaction(client, {
+      subjectIdentityId: identityId, eventType: "identity.session.created",
+      outcome: "success", source: "identity-engine", metadata: { sessionId: row.id },
+    });
+    await client.query("COMMIT");
+    return { sessionId: row.id, token: issued.token, expiresAt: row.expires_at.toISOString() };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
     throw error;
