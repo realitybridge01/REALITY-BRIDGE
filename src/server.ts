@@ -167,7 +167,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       catch{return json(res,409,{error:"avatar_creation_conflict"});}
     }
     const match=(req.url??"").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})(\\/revisions)?$/i);
-    if(match&&req.method==="GET"&&match[2]){
+    if(match&&req.method==="GET"&&match[2]==="revisions"){
       return json(res,200,{revisions:await listAvatarRevisions(match[1],session.identityId)});
     }
     if(match&&req.method==="PATCH"&&!match[2]){
@@ -187,11 +187,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       }catch(error){return json(res,error instanceof Error&&error.message==="avatar_version_conflict"?409:400,
         {error:error instanceof Error?error.message:"avatar_update_failed"});}
     }
-    if(match&&req.method==="POST"&&!match[2]&&req.url.endsWith("/default")){
+    if(match&&req.method==="POST"&&match[2]==="default"){
       const avatar=await setDefaultAvatar(match[1],session.identityId,session.identityId);
       return avatar?json(res,200,{avatar}):json(res,404,{error:"avatar_not_found"});
     }
-    if(match&&req.method==="POST"&&!match[2]&&req.url.endsWith("/activate")){
+    if(match&&req.method==="POST"&&match[2]==="activate"){
       const avatar=await transitionAvatar(match[1],session.identityId,"active",session.identityId);
       return avatar?json(res,200,{avatar}):json(res,409,{error:"avatar_transition_rejected"});
     }
