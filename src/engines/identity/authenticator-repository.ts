@@ -26,20 +26,21 @@ export async function issueAuthenticatorChallenge(input: {
   purpose: AuthenticatorChallengePurpose;
   rpId: string;
   origin: string;
+  challenge?: string;
 }): Promise<IssuedAuthenticatorChallenge> {
   if (input.purpose === "registration" && !input.identityId) throw new Error("registration_identity_required");
-  const issued = createWebAuthnChallenge();
+  const generated = input.challenge ? { challenge: input.challenge, challengeHash: hashWebAuthnChallenge(input.challenge) } : createWebAuthnChallenge();
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS);
   const result = await getDatabasePool().query<{ id: string; expires_at: Date }>(
     `INSERT INTO rb_authenticator_challenges
       (identity_id, challenge_hash, purpose, rp_id, expected_origin, expires_at)
      VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING id, expires_at`,
-    [input.identityId ?? null, issued.challengeHash, input.purpose, input.rpId, input.origin, expiresAt],
+    [input.identityId ?? null, generated.challengeHash, input.purpose, input.rpId, input.origin, expiresAt],
   );
   const row = result.rows[0];
   if (!row) throw new Error("authenticator_challenge_insert_failed");
-  return { challengeId: row.id, challenge: issued.challenge, expiresAt: row.expires_at.toISOString() };
+  return { challengeId: row.id, challenge: generated.challenge, expiresAt: row.expires_at.toISOString() };
 }
 
 /** Atomically consumes a challenge. The raw challenge is never stored in PostgreSQL. */
