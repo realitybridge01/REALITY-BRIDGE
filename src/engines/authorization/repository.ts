@@ -59,6 +59,11 @@ export async function grantRole(
       [roleId],
     );
     const required = permissions.rows.map((row) => row.permission_key);
+    const activeActor = await client.query(
+      "SELECT id FROM rb_identities WHERE id = $1 AND status = 'active'",
+      [actorIdentityId],
+    );
+    if (!activeActor.rows[0]) throw new Error("authorization_identity_inactive_or_missing");
     const actorPermissions = await client.query<{ permission_key: string }>(
       `SELECT DISTINCT p.permission_key
        FROM rb_identity_roles ir
@@ -74,6 +79,14 @@ export async function grantRole(
     if (required.some((permission) => !held.has(permission))) {
       throw new Error("authorization_cannot_delegate_unheld_permission");
     }
+
+    await client.query(
+      `UPDATE rb_identity_roles
+       SET revoked_at = now(), revoked_by = $3
+       WHERE identity_id = $1 AND role_id = $2
+         AND revoked_at IS NULL AND expires_at IS NOT NULL AND expires_at <= now()`,
+      [targetIdentityId, roleId, actorIdentityId],
+    );
 
     const inserted = await client.query<{ id: string }>(
       `INSERT INTO rb_identity_roles (identity_id, role_id, granted_by, expires_at)
