@@ -1,4 +1,5 @@
 import { getDatabasePool } from "../../system/database.js";
+import { appendAuditEventInTransaction } from "../audit/repository.js";
 
 export async function listIdentityPermissions(identityId: string): Promise<string[]> {
   const result = await getDatabasePool().query<{ permission_key: string }>(
@@ -94,10 +95,11 @@ export async function grantRole(
        RETURNING id`,
       [targetIdentityId, roleId, actorIdentityId, expiresAt],
     );
-    await client.query("COMMIT");
-    inTransaction = false;
     const id = inserted.rows[0]?.id;
     if (!id) throw new Error("authorization_role_grant_failed");
+    await appendAuditEventInTransaction(client, { actorIdentityId, subjectIdentityId: targetIdentityId, eventType: "authorization.role.granted", outcome: "success", source: "authorization-engine", metadata: { roleKey, grantId: id } });
+    await client.query("COMMIT");
+    inTransaction = false;
     return id;
   } catch (error) {
     if (inTransaction) {
@@ -119,6 +121,8 @@ export async function revokeRoleGrant(
   try {
     await client.query("BEGIN");
     inTransaction = true;
+    const actorActive = await client.query("SELECT id FROM rb_identities WHERE id = $1 AND status = 'active'", [actorIdentityId]);
+    if (!actorActive.rows[0]) throw new Error("authorization_identity_inactive_or_missing");
     const actorPermissions = await client.query<{ permission_key: string }>(
       `SELECT DISTINCT p.permission_key
        FROM rb_identity_roles ir
@@ -132,12 +136,15 @@ export async function revokeRoleGrant(
     if (!actorPermissions.rows.some((row) => row.permission_key === "authorization:role:revoke")) {
       throw new Error("authorization_permission_denied");
     }
-    const update = await client.query(
-      `UPDATE rb_identity_roles
+    const update = await client.query<{ identity_id: string; role_key: string }>(
+      `UPDATE rb_identity_roles ir
        SET revoked_at = now(), revoked_by = $2
-       WHERE id = $1 AND revoked_at IS NULL`,
+       WHERE ir.id = $1 AND ir.revoked_at IS NULL
+       RETURNING ir.identity_id, (SELECT role_key FROM rb_roles WHERE id = ir.role_id) AS role_key`,
       [grantId, actorIdentityId],
     );
+    const revoked = update.rows[0];
+    if (revoked) await appendAuditEventInTransaction(client, { actorIdentityId, subjectIdentityId: revoked.identity_id, eventType: "authorization.role.revoked", outcome: "success", source: "authorization-engine", metadata: { roleKey: revoked.role_key, grantId } });
     await client.query("COMMIT");
     inTransaction = false;
     return update.rowCount === 1;
