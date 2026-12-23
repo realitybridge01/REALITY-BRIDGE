@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { authenticateIdentity } from "./engines/identity/authentication.js";
+import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
+import { getDatabasePool } from "./system/database.js";
 import { checkDatabase, closeDatabase } from "./system/database.js";
 import { livenessPayload } from "./system/health.js";
 
@@ -76,6 +78,30 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         displayName: result.displayName,
       },
       session: result.session,
+    });
+  }
+  if ((req.method === "GET" || req.method === "DELETE") && req.url === "/v1/identity/session") {
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    if (!session) return json(res, 401, { error: "unauthenticated" });
+    if (req.method === "DELETE") {
+      await revokeSession(token);
+      return json(res, 200, { revoked: true });
+    }
+    const identity = await getDatabasePool().query<{ handle: string; display_name: string; identity_type: string }>(
+      `SELECT p.handle, p.display_name, i.identity_type
+       FROM rb_identities i JOIN rb_identity_profiles p ON p.identity_id = i.id
+       WHERE i.id = $1 AND i.status = 'active'`,
+      [session.identityId],
+    );
+    const profile = identity.rows[0];
+    if (!profile) return json(res, 401, { error: "unauthenticated" });
+    return json(res, 200, {
+      identity: { id: session.identityId, handle: profile.handle,
+        displayName: profile.display_name, type: profile.identity_type },
+      session: { id: session.sessionId, expiresAt: session.expiresAt },
     });
   }
   json(res, 404, { error: "not_found" });
