@@ -1,29 +1,19 @@
 # RB-01 — Identity Engine
 
-Status: foundation specification and database baseline.
+Status: repository and schema baseline; database-backed operations implemented, API exposure deferred.
 
 ## Purpose
 
-Provide a stable, globally unique identity record for every REALITY BRIDGE participant. The engine distinguishes human identities from artificial identities without assuming that either identity type is an avatar.
+Provide a stable, globally unique identity record for every REALITY BRIDGE participant. The engine distinguishes human identities from artificial identities without assuming either identity type is an avatar.
 
-## Scope of this milestone
+## Scope
 
-- Create and retrieve identity records.
+- Create and retrieve identity records through an internal TypeScript repository.
 - Classify identities as `human` or `artificial`.
 - Track lifecycle state: `pending`, `active`, `suspended`, or `closed`.
 - Store a public handle and display name.
 - Keep profile metadata separate from authentication credentials.
 - Enforce uniqueness and basic input constraints in PostgreSQL.
-
-## Explicitly out of scope
-
-- Password storage and password reset.
-- OAuth/OIDC providers and MFA.
-- Session/token issuance.
-- Identity verification or legal-identity claims.
-- Avatar creation, social graph, billing, and AI autonomy.
-
-These belong to later milestones and must not be implied by the presence of an identity record.
 
 ## Domain invariants
 
@@ -33,11 +23,17 @@ These belong to later milestones and must not be implied by the presence of an i
 4. Email uniqueness is case-insensitive when an email is present.
 5. A suspended or closed identity cannot be treated as active by downstream modules.
 6. Public profile data must not contain credentials, secrets, or private authentication material.
-7. Human and artificial identities use the same core identity contract; type-specific capabilities are granted by separate policy, never inferred from a display name.
+7. Human and artificial identities use the same core identity contract; type-specific capabilities are granted by separate policy.
 
-## Data model
+## Persistence operations
 
-The initial migration creates `rb_identities` and `rb_identity_profiles`. The first table owns identity type and lifecycle state. The profile table owns display name, handle, optional contact fields, and non-secret JSON metadata.
+Implemented in `src/engines/identity/repository.ts`:
+- `createIdentity`: transactionally inserts identity and profile.
+- `findIdentityById`: retrieves by UUID.
+- `findIdentityByHandle`: case-insensitive handle lookup.
+- `updateIdentityStatus`: compare-and-set update requiring the expected current status.
+
+All SQL values are parameterized. Multi-table creation and status changes use database transactions. Unique indexes are the final concurrency-safe enforcement for handle and email uniqueness.
 
 ## API direction
 
@@ -46,21 +42,21 @@ Planned endpoints (not yet implemented):
 - `GET /v1/identities/{identityId}`
 - `GET /v1/identities/handle/{handle}`
 
-Creation must be authenticated or protected by a controlled provisioning path before public deployment. Never expose an unrestricted public identity-creation endpoint.
+These endpoints remain deferred until authentication, authorization, rate limiting, and audit recording exist. Do not expose unrestricted identity provisioning publicly.
 
 ## Security requirements
 
-- Use parameterized SQL exclusively.
-- Do not store plaintext passwords or API keys in these tables.
+- Never store plaintext passwords or API keys in identity tables.
 - Do not return internal metadata by default.
 - Apply authorization checks before returning private contact fields.
-- Record privileged lifecycle changes in the future audit subsystem.
+- Record privileged lifecycle changes in the audit subsystem.
 - Do not allow an identity to grant itself permissions or change its own type.
+- Keep PostgreSQL bound to localhost in development.
 
 ## Acceptance criteria
 
 - Migration applies cleanly to PostgreSQL.
-- PostgreSQL enforces UUID, type, status, handle, and email constraints.
-- TypeScript validation rejects malformed identity input.
-- Tests cover valid input and invalid type, status, handle, and email.
-- No authentication or production readiness claim is made until credential, session, authorization, and audit flows are implemented and tested.
+- TypeScript builds without errors.
+- Repository integration tests pass against a disposable PostgreSQL database.
+- Duplicate handles/emails fail through database uniqueness constraints.
+- No authentication or production-readiness claim is made until credential, session, authorization, and audit flows are implemented and tested.
