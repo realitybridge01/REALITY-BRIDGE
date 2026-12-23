@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS rb_world_memberships (
  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  left_at TIMESTAMPTZ,
- UNIQUE(world_id,identity_id),
  CHECK((membership_state='left')=(left_at IS NOT NULL))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS rb_world_memberships_one_active_uq ON rb_world_memberships(world_id,identity_id) WHERE membership_state='active';
 CREATE INDEX IF NOT EXISTS rb_world_memberships_instance_idx ON rb_world_memberships(instance_id,membership_state,last_seen_at DESC);
 CREATE TABLE IF NOT EXISTS rb_world_state_events (
  id BIGSERIAL PRIMARY KEY,
