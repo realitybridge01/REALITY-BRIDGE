@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { getDatabasePool } from "../../system/database.js";
 import { appendAuditEvent, appendAuditEventInTransaction } from "../audit/repository.js";
 import { verifyPassword } from "./credentials.js";
@@ -6,6 +7,9 @@ import type { CreatedSession } from "./session-repository.js";
 
 const IDENTIFIER_MAX_LENGTH = 254;
 const PASSWORD_MAX_LENGTH = 256;
+const LOGIN_WINDOW_MINUTES = 15;
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_BLOCK_MINUTES = 15;
 
 export interface AuthenticationInput {
   identifier: string;
@@ -25,7 +29,38 @@ export function normalizeLoginIdentifier(value: unknown): string | null {
   return normalized;
 }
 
-async function recordFailure(requestId?: string | null): Promise<void> {
+
+async function consumeLoginAttempt(identifier: string, clientAddress: string): Promise<boolean> {
+  const bucketHash = createHash("sha256")
+    .update(`${identifier}\\0${clientAddress}`, "utf8")
+    .digest("hex");
+  const result = await getDatabasePool().query<{ attempts: number }>(
+    `INSERT INTO rb_auth_rate_limits
+       (bucket_hash, window_started_at, attempts, blocked_until, updated_at)
+     VALUES ($1, now(), 1, NULL, now())
+     ON CONFLICT (bucket_hash) DO UPDATE SET
+       window_started_at = CASE
+         WHEN rb_auth_rate_limits.window_started_at <= now() - ($2 * interval '1 minute')
+         THEN now() ELSE rb_auth_rate_limits.window_started_at END,
+       attempts = CASE
+         WHEN rb_auth_rate_limits.window_started_at <= now() - ($2 * interval '1 minute')
+         THEN 1 ELSE rb_auth_rate_limits.attempts + 1 END,
+       blocked_until = CASE
+         WHEN rb_auth_rate_limits.window_started_at <= now() - ($2 * interval '1 minute')
+         THEN NULL
+         WHEN rb_auth_rate_limits.attempts + 1 > $3
+         THEN now() + ($4 * interval '1 minute')
+         ELSE rb_auth_rate_limits.blocked_until END,
+       updated_at = now()
+     WHERE rb_auth_rate_limits.blocked_until IS NULL
+        OR rb_auth_rate_limits.blocked_until <= now()
+        OR rb_auth_rate_limits.window_started_at <= now() - ($2 * interval '1 minute')
+     RETURNING attempts`,
+    [bucketHash, LOGIN_WINDOW_MINUTES, LOGIN_MAX_ATTEMPTS, LOGIN_BLOCK_MINUTES],
+  );
+  return result.rows.length === 1 && result.rows[0].attempts <= LOGIN_MAX_ATTEMPTS;
+}
+\nasync function recordFailure(requestId?: string | null): Promise<void> {
   await appendAuditEvent({
     eventType: "identity.login.failed",
     outcome: "failure",
@@ -47,7 +82,7 @@ export async function authenticateIdentity(input: AuthenticationInput): Promise<
     return { authenticated: false };
   }
 
-  const found = await getDatabasePool().query<{
+  if (!await consumeLoginAttempt(identifier, input.clientAddress ?? "unknown")) {\n    await recordFailure(input.requestId);\n    return { authenticated: false };\n  }\n\n  const found = await getDatabasePool().query<{
     id: string;
     status: string;
     handle: string;
