@@ -10,7 +10,7 @@ import { issueIdentityRecoveryCodes, recoverIdentityWithCode } from "./engines/i
 import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } from "./engines/identity/device-repository.js";
 import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
 import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvatar } from "./engines/avatar/repository.js";
-import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
+import { updateAvatarProfile, listAvatarRevisions, approveFaceReconstruction } from "./engines/avatar/application.js";
 import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
@@ -437,6 +437,51 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       catch(error){const code=error instanceof Error?error.message:"message_send_failed";return json(res,code==="conversation_membership_required"?403:409,{error:code});}
     }
     return json(res,405,{error:"method_not_allowed"});
+  }
+
+  const facePreviewMatch = req.method === "GET"
+    ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/preview$/i) : null;
+  if (facePreviewMatch) {
+    const authorization=req.headers.authorization;
+    const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
+    const session=await findActiveSession(token);
+    if(!session)return json(res,401,{error:"unauthenticated"});
+    const result=await getDatabasePool().query(
+      `SELECT r.result_asset_manifest FROM rb_avatar_face_reconstructions r
+       WHERE r.id=$1 AND r.avatar_id=$2 AND r.identity_id=$3 AND r.status='review_required'`,
+      [facePreviewMatch[2],facePreviewMatch[1],session.identityId]);
+    const assets=result.rows[0]?.result_asset_manifest;
+    const preview=assets&&typeof assets==="object"?(assets as Record<string,unknown>).preview:null;
+    if(!preview||typeof preview!=="object"||typeof (preview as Record<string,unknown>).storageKey!=="string")
+      return json(res,404,{error:"face_preview_not_found"});
+    try {
+      const signedUrl=await new SupabasePrivateFaceObjectStorage().createSignedReadUrl(
+        (preview as Record<string,string>).storageKey,300);
+      return json(res,200,{preview:{url:signedUrl,expiresInSeconds:300,private:true}});
+    } catch { return json(res,503,{error:"face_preview_unavailable"}); }
+  }
+
+  const faceApprovalMatch = req.method === "POST"
+    ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/approve$/i) : null;
+  if (faceApprovalMatch) {
+    const authorization=req.headers.authorization;
+    const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
+    const session=await findActiveSession(token);
+    if(!session)return json(res,401,{error:"unauthenticated"});
+    let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+    if(!body||typeof body!=="object"||Array.isArray(body)||!Number.isSafeInteger((body as Record<string,unknown>).expectedVersion))
+      return json(res,400,{error:"expected_version_required"});
+    try {
+      const avatar=await approveFaceReconstruction({avatarId:faceApprovalMatch[1],
+        reconstructionId:faceApprovalMatch[2],identityId:session.identityId,
+        expectedVersion:(body as Record<string,number>).expectedVersion});
+      return avatar?json(res,200,{avatar,approved:true}):json(res,404,{error:"avatar_not_found"});
+    } catch(error) {
+      const code=error instanceof Error?error.message:"face_reconstruction_approval_failed";
+      const status=code==="avatar_version_conflict"||code==="face_reconstruction_approval_conflict"?409:
+        code==="face_reconstruction_not_reviewable"||code==="face_reconstruction_result_incomplete"?409:400;
+      return json(res,status,{error:code});
+    }
   }
 
   const faceReconstructionStatusMatch = req.method === "GET"
