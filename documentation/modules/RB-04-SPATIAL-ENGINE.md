@@ -114,3 +114,10 @@ Shared client behavior:
 ### Data minimization and limitations
 
 Sensor observations are sensitive mobility data. Migration 017 removes the immutable trigger and provides `rb_purge_mobility_sensor_events(interval)`, constrained to 1–90 days; operations must schedule the purge and publish a retention policy before production. Current endpoint stores normalized activity only, not raw sensor samples or biometric data. This is a backend ingestion contract, not completed Android/iOS native code: the repository currently has no native application targets. Platform SDK integration, permission UX, background behavior, haptics/audio and device testing remain pending.
+
+
+## RB-04.3 — Authoritative avatar body contact foundation
+
+Remote avatar movement now passes through a server-authoritative horizontal body-collision resolver. Each avatar is approximated as a 0.38 m radius, 1.75 m tall body. Overlap is resolved by separating bodies while preserving the movement vector where possible, allowing sliding and close shoulder brushes rather than a menu-driven interaction. Contacts are persisted as `body.contact` spatial events and returned with the movement result. A per-world transaction advisory lock serializes movement resolution before membership row locks to avoid reciprocal movement deadlocks.
+
+The browser renderer now animates simple procedural humanoid primitives from each avatar's walking/running/stationary motion state. This is a movement visualization only: it is not yet a skeletal rig, animation asset pipeline, full rigid-body solver, articulated shoulder collision, ragdoll, or combat system. Physical-mode GPS presence is not treated as virtual body collision.
