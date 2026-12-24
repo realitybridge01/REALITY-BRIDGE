@@ -88,7 +88,8 @@ async function readMultipart(req: IncomingMessage): Promise<Map<string, Multipar
   }
   return parts;
 }
-\nfunction json(res: ServerResponse, status: number, body: unknown): void {
+
+function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
 }
