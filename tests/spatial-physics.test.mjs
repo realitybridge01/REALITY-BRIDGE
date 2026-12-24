@@ -44,3 +44,39 @@ test("collision resolution is deterministic regardless of input order",()=>{
  const b=resolveBodyCollisions({x:0,y:0,z:0},{x:0,y:0,z:0},[...bodies].reverse(),"self");
  assert.deepEqual(a.position,b.position);
 });
+
+test("moving avatar transfers bounded momentum to the contacted virtual body",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:0},
+  {x:0.4,y:0,z:0},
+  [{id:"other",position:{x:0,y:0,z:0}}],
+  "self",
+ );
+ assert.equal(result.displacements.length,1);
+ assert.equal(result.displacements[0].otherMembershipId,"other");
+ assert.ok(result.displacements[0].to.x<0);
+ assert.ok(result.displacements[0].distance<=0.12);
+});
+
+test("a body is not displaced into a third body",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:0},
+  {x:0.4,y:0,z:0},
+  [
+   {id:"other",position:{x:0,y:0,z:0}},
+   {id:"third",position:{x:-0.8,y:0,z:0}},
+  ],
+  "self",
+ );
+ assert.equal(result.displacements.some(item=>item.otherMembershipId==="other"),false);
+});
+
+test("stationary overlap resolution does not invent a push impulse",()=>{
+ const result=resolveBodyCollisions(
+  {x:0.1,y:0,z:0},
+  {x:0.1,y:0,z:0},
+  [{id:"other",position:{x:0,y:0,z:0}}],
+  "self",
+ );
+ assert.equal(result.displacements.length,0);
+});
