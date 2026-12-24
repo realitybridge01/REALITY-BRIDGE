@@ -155,6 +155,7 @@ async function processJob(job: ClaimedJob): Promise<void> {
 }
 
 export async function runFaceReconstructionWorkerOnce(): Promise<boolean> {
+  providerConfig();
   const job = await claimOneJob();
   if (!job) return false;
   await processJob(job);
