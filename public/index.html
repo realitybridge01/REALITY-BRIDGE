@@ -58,7 +58,7 @@ async function connectWorldEvents(id){
      const frame=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);
      const dataLine=frame.split("\n").find(line=>line.startsWith("data:"));
      if(!dataLine)continue;
-     try{const payload=JSON.parse(dataLine.slice(5).trim());if(frame.startsWith("event: presence")){nearbyAvatars=(payload.presence||[]).filter(p=>p.avatar_id!==null);drawWorld()}else if(frame.startsWith("event: contact")){contactReaction={normal:payload.normal||{x:0,y:0},impact:Number(payload.impact)||0.25,receivedAt:Date.now(),kind:payload.kind||"body_collision"};drawWorld();}}catch{}
+     try{const payload=JSON.parse(dataLine.slice(5).trim());if(frame.startsWith("event: presence")){nearbyAvatars=(payload.presence||[]).filter(p=>p.avatar_id!==null);drawWorld()}else if(frame.startsWith("event: contact")){contactReaction={normal:payload.normal||{x:0,y:0},impact:Number(payload.impact)||0.25,receivedAt:performance.now()/1000,kind:payload.kind||"body_collision"};drawWorld();}}catch{}
     }
    }
    if(activeWorld===id&&!controller.signal.aborted)await new Promise(resolve=>setTimeout(resolve,1000));
