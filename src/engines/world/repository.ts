@@ -66,7 +66,10 @@ export async function enterWorld(worldId:string,identityId:string,instanceId:str
  const prior=await db.query("SELECT id FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE",[worldId,identityId]);
  if(prior.rows[0])throw new Error("already_in_world");
  const inserted=await db.query(`INSERT INTO rb_world_memberships(world_id,instance_id,identity_id,avatar_id)
- VALUES($1,$2,$3,$4) RETURNING id,world_id,instance_id,identity_id,avatar_id,membership_state,position,rotation,joined_at,last_seen_at`,[worldId,instanceId,identityId,avatarId]);
+ VALUES($1,$2,$3,$4) RETURNING id,world_id,instance_id,identity_id,avatar_id,membership_state,
+ jsonb_build_object('x',spatial_x,'y',spatial_y,'z',spatial_z) AS position,
+ jsonb_build_object('x',rotation_x,'y',rotation_y,'z',rotation_z,'w',rotation_w) AS rotation,
+ movement_sequence, presence_mode, joined_at,last_seen_at`,[worldId,instanceId,identityId,avatarId]);
  await db.query("UPDATE rb_world_instances SET current_population=current_population+1 WHERE id=$1",[instanceId]);
  await db.query("INSERT INTO rb_world_state_events(world_id,instance_id,identity_id,event_type,payload) VALUES($1,$2,$3,'world.member.entered',$4::jsonb)",[worldId,instanceId,identityId,JSON.stringify({membershipId:inserted.rows[0].id,avatarId})]);
  await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"world.member.entered",outcome:"success",source:"world-engine",metadata:{worldId,instanceId,avatarId}});
