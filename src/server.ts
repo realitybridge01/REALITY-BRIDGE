@@ -11,7 +11,7 @@ import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } fro
 import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
 import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvatar } from "./engines/avatar/repository.js";
 import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
-import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
+import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence, createWorldEmote, type WorldEmote } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
@@ -40,6 +40,19 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
       if (!stream.response.destroyed) stream.response.write("event: unavailable\ndata: {}\n\n");
     }
   }));
+}
+
+
+async function broadcastWorldEmote(worldId:string,event:Awaited<ReturnType<typeof createWorldEmote>>):Promise<void>{
+ const streams=[...worldStreams].filter(stream=>stream.worldId===worldId&&!stream.response.destroyed);
+ await Promise.all(streams.map(async stream=>{
+  try{
+   const presence=await getWorldPresence(worldId,stream.identityId);
+   const avatars=new Set(presence.map((p:any)=>p.avatar_id).filter(Boolean));
+   if(avatars.has(event.actorAvatarId)&&avatars.has(event.targetAvatarId)&&!stream.response.destroyed)
+    stream.response.write(`event: interaction\\ndata: ${JSON.stringify({interaction:event})}\\n\\n`);
+  }catch{}
+ }));
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -222,7 +235,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
