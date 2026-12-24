@@ -178,3 +178,10 @@ Las piernas ahora resuelven la posición de la rodilla mediante una solución ge
 El controlador procedural identifica una fase de apoyo a partir de la fase alternada de ambas piernas. Mientras hay locomoción, desplaza ligeramente el torso, la cabeza, los hombros, las caderas y los objetivos de los pies hacia la zona de soporte estimada. El desplazamiento está limitado para evitar oscilaciones excesivas y se deriva de la misma fase de marcha que gobierna la IK de las piernas.
 
 **Límites:** esta compensación es cinemática y aproximada; no calcula masa corporal real, aceleración, gravedad, polígono de soporte ni fuerzas de reacción. La posición del pie apoyado todavía depende de la posición actual del avatar y no queda anclada a una coordenada mundial persistente. La locomoción tampoco está sincronizada con una autoridad de animación del servidor.
+
+
+### RB-04.12 — Anclaje mundial de pies y transiciones de locomoción
+
+El renderer mantiene un anclaje por avatar y pierna durante la fase de apoyo. Al entrar en apoyo captura la posición del pie en coordenadas del mundo y la conserva mientras dura esa fase; al pasar a oscilación libera el anclaje y vuelve a calcular la trayectoria. Se añade un controlador temporal por avatar que integra la fase de marcha con delta de tiempo acotado, suaviza el cambio de velocidad entre caminar y correr y atenúa gradualmente la locomoción al detenerse. Los controladores y anclajes inactivos se depuran para limitar memoria.
+
+**Límites:** el anclaje es local al cliente y dura únicamente la fase de apoyo; no es un evento replicado ni una restricción física del servidor. La orientación yaw del avatar aún no rota el objetivo de los pies, y las identidades de avatares cercanos sin identificador estable pueden caer en una clave de respaldo basada en posición. Las transiciones de caída y recuperación todavía se superponen a la locomoción procedural sin un grafo formal de estados.
