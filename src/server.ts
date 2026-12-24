@@ -70,6 +70,8 @@ async function broadcastWorldContacts(worldId: string, actorIdentityId: string, 
       const payload = { otherAvatarId: isActor ? counterpart.other_avatar_id : counterpart.actor_avatar_id,
         kind: contact.kind, normal: isActor ? contact.normal : {x:-contact.normal.x,y:-contact.normal.y},
         impact: Math.max(0,Math.min(1,contact.penetration/0.38)),
+        ...(contact.bodyState ? {bodyState:contact.bodyState,balance:contact.balance,stateDurationMs:contact.stateDurationMs,
+          impulse:isActor?contact.impulse:{x:-(contact.impulse?.x||0),y:-(contact.impulse?.y||0)}} : {}),
         ...(!isActor && contact.displacedPosition && Number.isSafeInteger(contact.displacedMovementSequence)
           ? {selfDisplaced:true,position:contact.displacedPosition,movementSequence:contact.displacedMovementSequence} : {}),
         occurredAt: new Date().toISOString() };
