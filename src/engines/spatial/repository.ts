@@ -71,7 +71,20 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:target.identity_id,eventType:"spatial.body.displaced",outcome:"success",source:"spatial-engine",metadata:{worldId,actorMembershipId:m.id,targetMembershipId:target.id,distanceMeters:displacement.distance}});
   }
   for(const contact of resolved.contacts){
+   const approach=Math.max(0,(input.position!.x-Number(m.spatial_x))*contact.normal.x+(input.position!.y-Number(m.spatial_y))*contact.normal.y);
+   const response=calculateBodyBalanceResponse(contact.penetration,approach,contact.normal);
+   contact.balance=response.balance;contact.bodyState=response.state;contact.stateDurationMs=response.durationMs;contact.impulse=response.impulse;
+   if(response.state!=="standing"){
+    const persistBalance = async (membershipId:string,ix:number,iy:number) => db.query(
+     "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),updated_at=now()",
+     [membershipId,response.balance,response.state,ix,iy,response.durationMs],
+    );
+    await persistBalance(m.id,response.impulse.x,response.impulse.y);
+    const target=bodies.rows.find(body=>body.id===contact.otherMembershipId);
+    if(target)await persistBalance(target.id,-response.impulse.x,-response.impulse.y);
+   }
    await db.query(
+
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
     [worldId,m.id,identityId,JSON.stringify({otherMembershipId:contact.otherMembershipId,kind:contact.kind,normal:contact.normal,penetrationMeters:contact.penetration,position:{x,y,z}})],
    );
