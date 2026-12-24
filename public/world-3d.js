@@ -50,6 +50,12 @@ if (canvas && fallback) {
         gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,m));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36);
       }
       const C={ground:[.035,.09,.13,1],building:[.10,.27,.36,1],glass:[.13,.43,.52,1],player:[.36,.93,.82,1],head:[.88,.98,.96,1],other:[.57,.48,.94,1],live:[.96,.68,.22,1],line:[.13,.24,.30,1]};
+      function bone(vp,a,b,width,depth,color){
+        const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,length=Math.hypot(dx,dy,dz);
+        if(length<.001)return;
+        const angle=Math.atan2(-dx,Math.max(.001,dy));
+        cubeTilt(vp,(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,width,length,depth,color,angle);
+      }
       function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null){
         const moving=motion==="walking"||motion==="running";
         const speed=motion==="running"?13:7;
@@ -73,11 +79,21 @@ if (canvas && fallback) {
         const torsoY=.86+bob-fallAmount*.42,headY=1.66+bob-fallAmount*.82,armY=.94+bob-fallAmount*.28,legY=.30+bob-fallAmount*.10;
         cubeTilt(vp,x+rx,torsoY,z+rz,.52,1.02-fallAmount*.30,.30,color,torsoTilt);
         if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cubeTilt(vp,x+rx-headLag*nx,headY,z+rz-headLag*nz,.42,.42,.42,headColor,headTilt);
-        cubeTilt(vp,x-.34+rx+shoulderBias,armY,z+sway+rz-shoulderBias,.18,.78-fallAmount*.18,.20,color,armTilt);
-        cubeTilt(vp,x+.34+rx-shoulderBias,armY,z-sway+rz+shoulderBias,.18,.78-fallAmount*.18,.20,color,armTilt);
         const recoveryStep=balanceEnvelope*.16,stepX=ix*recoveryStep,stepZ=iz*recoveryStep;
-        cube(vp,x-.16+rx-stepX,legY+bob,z+swing+rz-stepZ,.19,.58-fallAmount*.12,.22,color);
-        cube(vp,x+.16+rx+stepX,legY+bob,z-swing+rz+stepZ,.19,.58-fallAmount*.12,.22,color);
+        const shoulderY=1.17+bob-fallAmount*.22,hipY=.55+bob-fallAmount*.08;
+        for(const side of [-1,1]){
+          const shoulder={x:x+side*(.29+shoulderBias)+rx,y:shoulderY,z:z+rz};
+          const elbow={x:shoulder.x+side*(.08+swing*.28)+ix*fallAmount*.05,y:shoulderY-.30+fallAmount*.10,z:shoulder.z+side*.025};
+          const wrist={x:elbow.x+side*(.04+swing*.20),y:elbow.y-.29+fallAmount*.12,z:elbow.z+side*.02};
+          bone(vp,shoulder,elbow,.145,.17,color);bone(vp,elbow,wrist,.125,.145,color);
+          cube(vp,elbow.x,elbow.y,elbow.z,.15,.15,.16,color);
+          const hip={x:x+side*.14+rx,y:hipY,z:z+rz};
+          const knee={x:hip.x+side*(swing*.55)+stepX*side,y:hipY-.29+fallAmount*.06,z:hip.z+swing*side*.42+stepZ*side};
+          const ankle={x:knee.x+stepX*side*.35,y:knee.y-.28+fallAmount*.05,z:knee.z-swing*side*.22};
+          bone(vp,hip,knee,.16,.19,color);bone(vp,knee,ankle,.135,.16,color);
+          cube(vp,knee.x,knee.y,knee.z,.17,.17,.18,color);
+          cube(vp,ankle.x,ankle.y-.035,ankle.z+.035,.23,.09,.34,color);
+        }
       }
       let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null,loadedFaceNormalTexture=null,requestedNormalUrl=null,loadedFaceRoughnessTexture=null,requestedRoughnessUrl=null;
       async function loadApprovedFace(url){
