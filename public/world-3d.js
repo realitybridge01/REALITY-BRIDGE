@@ -51,8 +51,8 @@ if (canvas && fallback) {
         const recoil=age<720?Math.exp(-age/205)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
         const stateDuration=Math.max(0,Number(reaction?.stateDurationMs)||0)/1000;
         const balanceAge=stateDuration>0?Math.min(1,age/stateDuration):1;
-        const balanceEnvelope=(reaction?.bodyState==="fallen"||reaction?.bodyState==="staggering")&&age<stateDuration?Math.sin(balanceAge*Math.PI):0;
-        const fallAmount=reaction?.bodyState==="fallen"&&age<stateDuration?1-balanceAge*.72:0;
+        const balanceEnvelope=(reaction?.bodyState==="fallen"||reaction?.bodyState==="staggering")&&age<stateDuration?Math.exp(-age/.22)*(1-balanceAge):0;
+        const fallAmount=reaction?.bodyState==="fallen"&&age<stateDuration?1-balanceAge:0;
         const nx=Number(reaction?.normal?.x)||0,nz=Number(reaction?.normal?.y)||0;
         const ix=Number(reaction?.impulse?.x)||nx,iz=Number(reaction?.impulse?.y)||nz;
         const rx=recoil*nx*.19+balanceEnvelope*ix*.12,rz=recoil*nz*.19+balanceEnvelope*iz*.12;
