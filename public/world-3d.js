@@ -80,13 +80,27 @@ if (canvas && fallback) {
       }
       const gaitFootLocks=new Map(),gaitControllers=new Map();
       function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null,avatarKey="anonymous") {
-        const moving=motion==="walking"||motion==="running";
-        const targetSpeed=motion==="running"?13:7;
+        const requestedMotion=motion==="walking"||motion==="running"?motion:"stationary";
+        const targetSpeed=requestedMotion==="running"?13:7;
         let gait=gaitControllers.get(String(avatarKey));
-        if(!gait){gait={phase:0,lastTime:time,weight:0,speed:7,lastSeen:time};gaitControllers.set(String(avatarKey),gait);}
+        if(!gait){gait={phase:0,lastTime:time,weight:0,speed:7,lastSeen:time,mode:"idle",previousMode:"idle",transitionAt:time,recoveredUntil:0};gaitControllers.set(String(avatarKey),gait);}
         const dt=Math.max(0,Math.min(.05,time-gait.lastTime));gait.lastTime=time;gait.lastSeen=time;
-        gait.weight+=((moving?1:0)-gait.weight)*Math.min(1,dt*7);
+        const reaction=state?.contactReaction||null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
+        const stateDuration=Math.max(0,Number(reaction?.stateDurationMs)||0)/1000;
+        const reactionActive=!!reaction&&age<stateDuration;
+        const bodyMode=reactionActive?(reaction.bodyState==="fallen"?"on_ground":reaction.bodyState==="recovering"?"getting_up":reaction.bodyState==="staggering"?"staggering":null):null;
+        let nextMode=bodyMode|| (requestedMotion==="running"?"running":requestedMotion==="walking"?"walking":"idle");
+        if(!bodyMode&&requestedMotion==="stationary"&&(gait.mode==="walking"||gait.mode==="running"||gait.mode==="braking"))nextMode="braking";
+        if(!bodyMode&&gait.mode==="on_ground"&&!reactionActive){nextMode="getting_up";gait.recoveredUntil=time+.45;}
+        if(!bodyMode&&gait.mode==="getting_up"&&time<gait.recoveredUntil)nextMode="getting_up";
+        if(!bodyMode&&gait.mode==="getting_up"&&time>=gait.recoveredUntil)nextMode=requestedMotion==="running"?"running":requestedMotion==="walking"?"walking":"recovered";
+        if(!bodyMode&&gait.mode==="recovered"&&time-gait.transitionAt<.35)nextMode="recovered";
+        if(nextMode!==gait.mode){gait.previousMode=gait.mode;gait.mode=nextMode;gait.transitionAt=time;}
+        const locomotionAllowed=!["on_ground","getting_up","staggering"].includes(gait.mode);
+        const moving=locomotionAllowed&&(requestedMotion==="walking"||requestedMotion==="running");
+        gait.weight+=((moving?1:0)-gait.weight)*Math.min(1,dt*(gait.mode==="braking"?11:7));
         gait.speed+=(targetSpeed-gait.speed)*Math.min(1,dt*4);
+        if(gait.mode==="braking"&&gait.weight<.035){gait.mode="idle";gait.transitionAt=time;}
         if(gait.weight>.001)gait.phase+=dt*gait.speed*gait.weight;
         const phase=gait.phase,walkWeight=Math.max(0,Math.min(1,gait.weight));
         const swing=Math.sin(phase)*.24*walkWeight;
@@ -99,9 +113,7 @@ if (canvas && fallback) {
         const supportOffsetZ=supportActive?Math.sin(supportPhase)*.10:0;
         const comShiftX=supportActive?Math.max(-.055,Math.min(.055,supportOffsetX*.22)):0;
         const comShiftZ=supportActive?Math.max(-.035,Math.min(.035,supportOffsetZ*.22)):0;
-        const reaction=state?.contactReaction||null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
         const recoil=age<720?Math.exp(-age/205)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
-        const stateDuration=Math.max(0,Number(reaction?.stateDurationMs)||0)/1000;
         const balanceAge=stateDuration>0?Math.min(1,age/stateDuration):1;
         const balanceEnvelope=(reaction?.bodyState==="fallen"||reaction?.bodyState==="staggering")&&age<stateDuration?Math.exp(-age/.22)*(1-balanceAge):0;
         const fallAmount=reaction?.bodyState==="fallen"&&age<stateDuration?1-balanceAge:0;
@@ -129,8 +141,11 @@ if (canvas && fallback) {
           const lockKey=String(avatarKey)+":"+(side===1?"left":"right");
           let lock=gaitFootLocks.get(lockKey);
           if(!lock){lock={planted:false,x:0,z:0,lastSeen:time};gaitFootLocks.set(lockKey,lock);}
-          const foot={x:x+side*.14+rx+comShiftX+stride*.24,y:.055+lift,z:z+rz+comShiftZ+.12+stride*.10};
-          if(planted&&!lock.planted){lock.x=x+side*.14+rx+comShiftX+Math.sign(stride||1)*.24;lock.z=z+rz+comShiftZ+.12+Math.sign(stride||1)*.10;}
+          const localFootX=side*.14+comShiftX+stride*.24,localFootZ=.12+stride*.10;
+          const worldFootX=x+rx+localFootX*Math.cos(yaw)+localFootZ*Math.sin(yaw);
+          const worldFootZ=z+rz-localFootX*Math.sin(yaw)+localFootZ*Math.cos(yaw);
+          const foot={x:worldFootX,y:.055+lift,z:worldFootZ};
+          if(planted&&!lock.planted){const anchorX=side*.14+comShiftX+Math.sign(stride||1)*.24,anchorZ=.12+Math.sign(stride||1)*.10;lock.x=x+rx+anchorX*Math.cos(yaw)+anchorZ*Math.sin(yaw);lock.z=z+rz-anchorX*Math.sin(yaw)+anchorZ*Math.cos(yaw);}
           if(planted){foot.x=lock.x;foot.y=.055;foot.z=lock.z;}
           lock.planted=planted;lock.lastSeen=time;
           if(walkWeight<.02){lock.planted=false;}
@@ -274,7 +289,7 @@ if (canvas && fallback) {
           for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){if((i+j)%2!==0)continue;const bx=px+i*13+6.5,bz=pz+j*13+6.5,hb=3+(Math.abs(i*7+j*11)%5)*1.5;cube(vp,bx,hb/2,bz,5,hb,5,C.building);cube(vp,bx,hb*.66,bz+2.53,2.8,.45,.08,C.glass)}
           const now=performance.now()/1000;
           if(gaitFootLocks.size>256){for(const [key,lock] of gaitFootLocks){if(now-lock.lastSeen>8)gaitFootLocks.delete(key);if(gaitFootLocks.size<=192)break;}}if(gaitControllers.size>256){for(const [key,gait] of gaitControllers){if(now-gait.lastSeen>8)gaitControllers.delete(key);if(gaitControllers.size<=192)break;}}
-          (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",0,false,{contactReaction:a.contactReaction||null},a.avatarId||a.id||("near:"+ax+":"+az))});
+          (state.nearby||[]).forEach((a,index)=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other,rotation=a.rotation||{y:0,w:1},nearYaw=2*Math.atan2(Number(rotation.y)||0,Number(rotation.w)||1);humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",nearYaw,false,{contactReaction:a.contactReaction||null},a.avatarId||a.id||("near-index:"+index))});
           const q=state.rotation||{x:0,y:0,z:0,w:1},yaw=2*Math.atan2(Number(q.y)||0,Number(q.w)||1);
           humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw,true,state,state.avatar?.id||state.avatarId||"self");
           cube(vp,px+Math.sin(yaw)*.58,1.05,pz-Math.cos(yaw)*.58,.22,.22,.22,C.head);
