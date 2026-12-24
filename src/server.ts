@@ -439,6 +439,38 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return json(res,405,{error:"method_not_allowed"});
   }
 
+  const faceAssetsMatch = req.method === "GET"
+    ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/assets$/i) : null;
+  if (faceAssetsMatch) {
+    const authorization=req.headers.authorization;
+    const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
+    const session=await findActiveSession(token);
+    if(!session)return json(res,401,{error:"unauthenticated"});
+    const result=await getDatabasePool().query(
+      `SELECT r.status,r.result_asset_manifest
+       FROM rb_avatar_face_reconstructions r
+       JOIN rb_avatars a ON a.id=r.avatar_id
+       WHERE r.id=$1 AND r.avatar_id=$2 AND r.identity_id=$3
+         AND a.identity_id=$3 AND r.status IN ('review_required','completed')`,
+      [faceAssetsMatch[2],faceAssetsMatch[1],session.identityId]);
+    const assets=result.rows[0]?.result_asset_manifest;
+    if(!assets||typeof assets!=="object")return json(res,404,{error:"face_assets_not_found"});
+    const entries=Object.entries(assets as Record<string,unknown>);
+    if(entries.length!==5)return json(res,409,{error:"face_asset_manifest_incomplete"});
+    try {
+      const storage=new SupabasePrivateFaceObjectStorage();
+      const signedAssets=await Promise.all(entries.map(async ([name,value])=>{
+        if(!value||typeof value!=="object"||typeof (value as Record<string,unknown>).storageKey!=="string"||
+          typeof (value as Record<string,unknown>).contentType!=="string")
+          throw new Error("face_asset_manifest_invalid");
+        const descriptor=value as Record<string,string>;
+        return [name,{url:await storage.createSignedReadUrl(descriptor.storageKey,300),
+          contentType:descriptor.contentType,expiresInSeconds:300}] as const;
+      }));
+      return json(res,200,{assets:Object.fromEntries(signedAssets),private:true,expiresInSeconds:300});
+    } catch { return json(res,503,{error:"face_assets_unavailable"}); }
+  }
+
   const facePreviewMatch = req.method === "GET"
     ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/preview$/i) : null;
   if (facePreviewMatch) {
