@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {evaluateMobilitySafety} from "../src/engines/spatial/mobility-safety.js";
+const base={mode:"physical" as const,motion:"stationary" as const,accuracyM:5,sampleAgeMs:1000,inRestrictedZone:false,inCautionZone:false};
+test("remote presence is not constrained by physical mobility policy",()=>{assert.equal(evaluateMobilitySafety({...base,mode:"remote"}).interaction,"normal");});
+test("pedestrian motion switches to low-distraction mode",()=>{const d=evaluateMobilitySafety({...base,motion:"walking"});assert.equal(d.tier,"caution");assert.equal(d.interaction,"low_distraction");});
+test("caution geofence preserves movement but reduces screen interaction",()=>{const d=evaluateMobilitySafety({...base,inCautionZone:true});assert.equal(d.movement,"allow");assert.equal(d.interaction,"low_distraction");});
+test("restricted geofence stops movement and suspends screen interaction",()=>{const d=evaluateMobilitySafety({...base,inRestrictedZone:true});assert.equal(d.tier,"restricted");assert.equal(d.movement,"stop");assert.equal(d.interaction,"suspend_screen");});
+test("stale GPS pauses physical movement",()=>{const d=evaluateMobilitySafety({...base,sampleAgeMs:20000});assert.equal(d.movement,"pause");assert.ok(d.reasons.includes("gps_stale"));});
+test("poor GPS precision pauses physical movement",()=>{const d=evaluateMobilitySafety({...base,accuracyM:40});assert.equal(d.movement,"pause");});
+test("reported vehicle motion suspends screen interaction",()=>{const d=evaluateMobilitySafety({...base,motion:"vehicle"});assert.equal(d.interaction,"suspend_screen");assert.equal(d.movement,"pause");});
+test("unclassified motion remains low-distraction",()=>{const d=evaluateMobilitySafety({...base,motion:"unknown"});assert.equal(d.interaction,"low_distraction");});
