@@ -208,3 +208,12 @@ El renderer 3D mantiene un búfer corto de snapshots por avatar remoto, identifi
 La interpolación es exclusivamente visual: no modifica posiciones persistidas, control de movimiento, colisiones ni decisiones del servidor. No extrapola posiciones futuras cuando faltan muestras. El cliente mantiene el movimiento propio directamente ligado a la respuesta autoritativa y aplica el búfer solo a presencias remotas.
 
 **Límites:** el retraso fijo de 120 ms todavía no se adapta a RTT, jitter ni frecuencia de snapshots; si solo existe una muestra, se muestra directamente. La secuencia protege frente a paquetes fuera de orden cuando está disponible; en respuestas antiguas sin secuencia se usa una firma de estado para evitar duplicados, pero no puede ordenar con certeza snapshots retrasados. No hay pruebas automatizadas de interpolación, medición de latencia, reconciliación predictiva ni pruebas de navegador/multiusuario. La física y la autoridad de posición siguen siendo del servidor.
+
+
+### RB-04.16 — Búfer adaptativo frente a jitter
+
+Se sustituye el retraso visual fijo por un estimador por avatar remoto. A partir del intervalo de llegada de snapshots se calcula una media móvil y una variación suavizada de esos intervalos (jitter de recepción). El retraso elegido es `1.25 × intervalo medio + 3 × jitter`, limitado a 80–280 ms. El búfer admite hasta seis muestras y descarta las que superan 1.25 s, manteniendo límites de memoria y evitando que un retraso de red creciente provoque saltos inmediatos.
+
+Este estimador mide variabilidad de llegada observada por el cliente; **no equivale a RTT ni identifica por sí solo pérdida de paquetes**. No se añade predicción extrapolada: cuando el búfer se queda sin muestras futuras, la representación se mantiene en la última muestra disponible. La secuencia de movimiento continúa descartando actualizaciones obsoletas. No se cambia la autoridad del servidor ni la física.
+
+**Pendiente:** telemetría explícita de RTT mediante ping/pong, detección cuantificada de pérdida, recuperación de snapshots tras huecos de secuencia y pruebas bajo latencia/jitter simulados. El cliente actualiza el búfer cuando llegan eventos o refrescos de presencia; por tanto, la calidad adaptativa depende de la frecuencia de esos snapshots.
