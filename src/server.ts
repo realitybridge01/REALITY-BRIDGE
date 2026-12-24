@@ -11,7 +11,7 @@ import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } fro
 import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
 import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvatar } from "./engines/avatar/repository.js";
 import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
-import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence, createWorldEmote, type WorldEmote } from "./engines/world/repository.js";
+import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
@@ -42,18 +42,6 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   }));
 }
 
-
-async function broadcastWorldEmote(worldId:string,event:Awaited<ReturnType<typeof createWorldEmote>>):Promise<void>{
- const streams=[...worldStreams].filter(stream=>stream.worldId===worldId&&!stream.response.destroyed);
- await Promise.all(streams.map(async stream=>{
-  try{
-   const presence=await getWorldPresence(worldId,stream.identityId);
-   const avatars=new Set(presence.map((p:any)=>p.avatar_id).filter(Boolean));
-   if(avatars.has(event.actorAvatarId)&&avatars.has(event.targetAvatarId)&&!stream.response.destroyed)
-    stream.response.write(`event: interaction\ndata: ${JSON.stringify({interaction:event})}\n\n`);
-  }catch{}
- }));
-}
 
 function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -235,7 +223,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -302,22 +290,6 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(mode!=="remote"&&mode!=="physical"&&mode!=="spectator")return json(res,400,{error:"presence_mode_invalid"});
         try{return json(res,200,{control:await claimSpatialControl(id,session.identityId,session.sessionId,mode)});}
         catch(error){return json(res,409,{error:error instanceof Error?error.message:"spatial_control_rejected"});}
-      }
-      if(req.method==="POST"&&action==="emote"){
-        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
-        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
-        const input=body as Record<string,unknown>;
-        if(typeof input.targetAvatarId!=="string"||!/^([0-9a-f-]{36})$/i.test(input.targetAvatarId)||
-           !["wave","greet","dance","cheer"].includes(String(input.action)))return json(res,400,{error:"emote_invalid"});
-        try{
-          const interaction=await createWorldEmote(id,session.identityId,input.targetAvatarId,input.action as WorldEmote);
-          void broadcastWorldEmote(id,interaction);
-          return json(res,201,{interaction});
-        }catch(error){
-          const code=error instanceof Error?error.message:"emote_rejected";
-          const status=code==="target_avatar_not_available"?404:code==="target_out_of_interaction_range"?422:code==="active_avatar_membership_required"||code==="virtual_presence_required"?403:409;
-          return json(res,status,{error:code});
-        }
       }
       if(req.method==="POST"&&action==="move"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
