@@ -150,3 +150,10 @@ El cliente recibe el estado por SSE y representa el tambaleo, descenso del torso
 El renderer 3D incorpora una respuesta procedural de pose para los estados de tambaleo y caída: inclinación limitada del torso, contrainclinación de cabeza, acompañamiento de brazos y desplazamiento alternado de pies durante la recuperación del equilibrio. La inclinación se deriva del impulso autoritativo recibido en el evento de contacto; no se infiere intención ni se dispara una acción social automática.
 
 Esta etapa mejora la lectura visual del desequilibrio, pero sigue usando segmentos rígidos cúbicos y rotación local por pieza. No es un esqueleto articulado, no calcula centro de masa ni polígono de soporte, no detecta apoyo real de pies y no ejecuta una simulación física de suelo. La siguiente etapa debe sustituir la pose procedural por un rig con articulaciones y un controlador de locomoción de recuperación, conservando el servidor como autoridad de posición y estado.
+
+
+### RB-04.8 — Rig procedural por articulaciones
+
+Se sustituyeron los bloques rígidos de brazos y piernas por segmentos conectados mediante puntos articulares calculados en cada fotograma. Cada extremidad se compone de segmentos superior e inferior, con codos y rodillas visibles, muñecas, tobillos y pies. La fase de marcha, el impulso de contacto y la respuesta de caída modifican las posiciones de los puntos para producir flexión y pasos de recuperación. La orientación de cada segmento se calcula a partir de sus extremos, incluyendo segmentos descendentes.
+
+**Alcance real:** es un rig procedural 2.5D basado en segmentos y articulaciones cinemáticas, no un esqueleto glTF/skin con pesos, jerarquía ósea, IK ni dinámica muscular. La profundidad de las articulaciones se aproxima; no hay aún rotación completa 3D de cada articulación, límites anatómicos, foot locking, detección de suelo ni retargeting de animaciones. El servidor sigue siendo autoridad de movimiento y colisión; esta pose solo representa visualmente el estado recibido.
