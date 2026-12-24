@@ -11,6 +11,8 @@ import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvata
 import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
 import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
+import { validateSpatialUpdate } from "./engines/spatial/types.js";
+import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { livenessPayload } from "./system/health.js";
 
@@ -153,7 +155,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
     }
   }
-  if(req.url==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence))?$/i.test(req.url??"")){
+  if(req.url==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby))?$/i.test(req.url??"")){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -169,6 +171,29 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
       if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
+      if(req.method==="GET"&&action==="nearby"){
+        const url=new URL(req.url??"/","http://localhost");
+        const radius=Number(url.searchParams.get("radius")??"50");
+        if(!Number.isFinite(radius)||radius<1||radius>500)return json(res,400,{error:"radius_invalid"});
+        try{return json(res,200,{presence:await getNearbyPresence(id,session.identityId,radius)});}
+        catch{return json(res,404,{error:"world_not_available"});}
+      }
+      if(req.method==="POST"&&action==="control"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+        const mode=(body as Record<string,unknown>).mode;
+        if(mode!=="remote"&&mode!=="physical"&&mode!=="spectator")return json(res,400,{error:"presence_mode_invalid"});
+        try{return json(res,200,{control:await claimSpatialControl(id,session.identityId,session.sessionId,mode)});}
+        catch(error){return json(res,409,{error:error instanceof Error?error.message:"spatial_control_rejected"});}
+      }
+      if(req.method==="POST"&&action==="move"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        const valid=validateSpatialUpdate(body);
+        if(!valid.valid)return json(res,400,{error:"spatial_update_invalid",details:valid.errors});
+        try{return json(res,200,{presence:await updateSpatialPresence(id,session.identityId,session.sessionId,valid.value)});}
+        catch(error){const code=error instanceof Error?error.message:"spatial_update_rejected";
+          return json(res,code==="spatial_version_conflict"?409:code==="physical_safety_block"?403:409,{error:code});}
+      }
       if(req.method==="POST"&&action==="publish"||req.method==="POST"&&action==="maintenance"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
         const expectedVersion=body&&typeof body==="object"?(body as Record<string,unknown>).expectedVersion:undefined;
