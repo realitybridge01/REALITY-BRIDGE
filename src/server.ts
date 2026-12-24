@@ -50,7 +50,7 @@ async function broadcastWorldEmote(worldId:string,event:Awaited<ReturnType<typeo
    const presence=await getWorldPresence(worldId,stream.identityId);
    const avatars=new Set(presence.map((p:any)=>p.avatar_id).filter(Boolean));
    if(avatars.has(event.actorAvatarId)&&avatars.has(event.targetAvatarId)&&!stream.response.destroyed)
-    stream.response.write(`event: interaction\\ndata: ${JSON.stringify({interaction:event})}\\n\\n`);
+    stream.response.write(`event: interaction\ndata: ${JSON.stringify({interaction:event})}\n\n`);
   }catch{}
  }));
 }
