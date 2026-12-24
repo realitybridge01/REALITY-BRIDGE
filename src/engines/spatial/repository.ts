@@ -1,17 +1,8 @@
 import type {QueryResultRow} from "pg";
 import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
-import {gpsToLocalMeters,type PresenceMode,type SpatialUpdateInput} from "./types.js";
-function insidePolygon(x:number,y:number,coordinates:unknown):boolean{
- if(!Array.isArray(coordinates)||!Array.isArray(coordinates[0]))return false;
- const ring=coordinates[0] as unknown[];let inside=false;
- for(let i=0,j=ring.length-1;i<ring.length;j=i++){
-  const a=ring[i],b=ring[j];if(!Array.isArray(a)||!Array.isArray(b)||typeof a[0]!=="number"||typeof a[1]!=="number"||typeof b[0]!=="number"||typeof b[1]!=="number")continue;
-  const xi=a[0] as number,yi=a[1] as number,xj=b[0] as number,yj=b[1] as number;
-  if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))inside=!inside;
- }
- return inside;
-}
+import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
+import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
 const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
 function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
@@ -56,10 +47,10 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   if(!origin||typeof origin!=="object"||typeof (origin as Record<string,unknown>).latitude!=="number"||typeof (origin as Record<string,unknown>).longitude!=="number")throw new Error("world_geospatial_origin_required");
   const originLat=(origin as Record<string,unknown>).latitude,originLon=(origin as Record<string,unknown>).longitude;
   if(typeof originLat!=="number"||!Number.isFinite(originLat)||originLat< -90||originLat>90||typeof originLon!=="number"||!Number.isFinite(originLon)||originLon< -180||originLon>180)throw new Error("world_geospatial_origin_invalid");
-  const local=gpsToLocalMeters(input.gps.latitude,input.gps.longitude,originLat,originLon);
+  const local=projectWgs84ToLocalMeters(input.gps.latitude,input.gps.longitude,originLat,originLon);
   x=local.x;y=local.y;z=input.gps.altitude??0;accuracy=input.gps.accuracyM;
   const zones=await db.query<{geometry:Record<string,unknown>}>(`SELECT geometry FROM rb_spatial_safety_zones WHERE world_id=$1 AND active=true AND safety_level='restricted'`,[worldId]);
-  for(const zone of zones.rows){const geometry=zone.geometry;if(geometry.type==="Polygon"&&insidePolygon(x,y,geometry.coordinates))throw new Error("physical_safety_block");}
+  for(const zone of zones.rows){const parsed=validateLocalPolygon(zone.geometry);if(parsed.valid&&pointInLocalPolygon({x,y},parsed.polygon))throw new Error("physical_safety_block");}
   if(m.presence_mode==="physical"&&m.position_accuracy_m!==null){
    const previous=new Date(m.spatial_updated_at).getTime(),now=Date.now(),elapsed=Math.max((now-previous)/1000,1);
    const distance=Math.hypot(x-Number(m.spatial_x),y-Number(m.spatial_y),z-Number(m.spatial_z));
