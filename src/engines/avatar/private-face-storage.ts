@@ -25,7 +25,7 @@ export class SupabasePrivateFaceObjectStorage implements PrivateFaceObjectStorag
         "x-upsert": "false",
         "cache-control": "private, max-age=0, no-store",
       },
-      body: input.bytes,
+      body: Buffer.from(input.bytes),
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
