@@ -217,3 +217,12 @@ Se sustituye el retraso visual fijo por un estimador por avatar remoto. A partir
 Este estimador mide variabilidad de llegada observada por el cliente; **no equivale a RTT ni identifica por sí solo pérdida de paquetes**. No se añade predicción extrapolada: cuando el búfer se queda sin muestras futuras, la representación se mantiene en la última muestra disponible. La secuencia de movimiento continúa descartando actualizaciones obsoletas. No se cambia la autoridad del servidor ni la física.
 
 **Pendiente:** telemetría explícita de RTT mediante ping/pong, detección cuantificada de pérdida, recuperación de snapshots tras huecos de secuencia y pruebas bajo latencia/jitter simulados. El cliente actualiza el búfer cuando llegan eventos o refrescos de presencia; por tanto, la calidad adaptativa depende de la frecuencia de esos snapshots.
+
+
+### RB-04.17 — Telemetría RTT y recuperación de snapshots
+
+El cliente mide RTT de aplicación mediante una solicitud autenticada cada 10 segundos a `POST /v1/worlds/:id/telemetry-ping`. El servidor verifica que la identidad conserve una membresía activa en ese mundo y devuelve el nonce recibido junto con su hora de servidor; no persiste muestras ni utiliza el reloj del cliente para decisiones físicas. El cliente calcula RTT observado y jitter como variación suavizada entre mediciones, y expone ambos valores en el indicador de estado de la escena.
+
+Al recibir una instantánea SSE de presencia, el cliente compara `movement_sequence` por avatar con la instantánea previa. Si observa un salto superior a una unidad, incrementa el contador de huecos y solicita una lectura nueva de `GET /v1/worlds/:id/presence`; la recuperación se limita a una solicitud cada 1.5 segundos. La respuesta de presencia es autoritativa y sustituye el conjunto remoto local. No se interpolan ni fabrican posiciones para cubrir muestras ausentes.
+
+**Alcance y límites:** RTT es una medición de ida y vuelta HTTP de aplicación, no latencia unidireccional de red. Un salto de secuencia demuestra que el cliente no observó todas las actualizaciones intermedias, pero no distingue pérdida de transporte, coalescencia de eventos o menor frecuencia de publicación. La recuperación obtiene el estado actual, no reproduce eventos omitidos. El endpoint no escribe en base de datos. La medición y la reconciliación son cliente-servidor; no cambian la autoridad espacial, la física ni el orden de movimientos. No se han ejecutado build, pruebas automatizadas ni pruebas de navegador/multiusuario.
