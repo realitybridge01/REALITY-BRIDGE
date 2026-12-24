@@ -81,6 +81,7 @@ async function publishStationary(worldId){
  }catch{}finally{moveBusy=false}
 }
 async function tickMovement(){
+ if(contactReaction&&["fallen","recovering"].includes(contactReaction.bodyState)){heldDirections.clear();status(contactReaction.bodyState==="fallen"?"Estás en el suelo. El movimiento se habilitará al iniciar la recuperación.":"Levantándote… espera a recuperar el equilibrio.");return;}
  if(!activeWorld||!controlReady||moveBusy||!heldDirections.size)return;
  let dx=0,dy=0;
  for(const dir of heldDirections){const v={forward:[0,-1],back:[0,1],left:[-1,0],right:[1,0]}[dir];if(v){dx+=v[0];dy+=v[1]}}
