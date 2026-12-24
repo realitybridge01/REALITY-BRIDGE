@@ -75,8 +75,9 @@ if (canvas && fallback) {
         if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cubeTilt(vp,x+rx-headLag*nx,headY,z+rz-headLag*nz,.42,.42,.42,headColor,headTilt);
         cubeTilt(vp,x-.34+rx+shoulderBias,armY,z+sway+rz-shoulderBias,.18,.78-fallAmount*.18,.20,color,armTilt);
         cubeTilt(vp,x+.34+rx-shoulderBias,armY,z-sway+rz+shoulderBias,.18,.78-fallAmount*.18,.20,color,armTilt);
-        cube(vp,x-.16+rx,legY+bob,z+swing+rz,.19,.58-fallAmount*.12,.22,color);
-        cube(vp,x+.16+rx,legY+bob,z-swing+rz,.19,.58-fallAmount*.12,.22,color);
+        const recoveryStep=balanceEnvelope*.16,stepX=ix*recoveryStep,stepZ=iz*recoveryStep;
+        cube(vp,x-.16+rx-stepX,legY+bob,z+swing+rz-stepZ,.19,.58-fallAmount*.12,.22,color);
+        cube(vp,x+.16+rx+stepX,legY+bob,z-swing+rz+stepZ,.19,.58-fallAmount*.12,.22,color);
       }
       let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null,loadedFaceNormalTexture=null,requestedNormalUrl=null,loadedFaceRoughnessTexture=null,requestedRoughnessUrl=null;
       async function loadApprovedFace(url){
