@@ -91,9 +91,13 @@ export async function getWorldPresence(worldId:string,identityId:string){
  CASE WHEN m.presence_mode='remote' THEN jsonb_build_object(
  'x',round(m.spatial_x::numeric/2)*2,'y',round(m.spatial_y::numeric/2)*2,'z',round(m.spatial_z::numeric/2)*2
  ) ELSE NULL END AS position,
- m.motion_state,m.spatial_updated_at
+ m.motion_state,m.movement_sequence,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.spatial_updated_at,
+ COALESCE(s.body_state,'standing') AS body_state,COALESCE(s.balance,1) AS body_balance,
+ jsonb_build_object('x',COALESCE(s.impulse_x,0),'y',COALESCE(s.impulse_y,0)) AS body_impulse,
+ CASE WHEN s.state_until IS NULL THEN 0 ELSE GREATEST(0,(extract(epoch FROM (s.state_until-now()))*1000)::int) END AS body_state_duration_ms
  FROM rb_world_memberships m
  LEFT JOIN rb_avatars a ON a.id=m.avatar_id
+ LEFT JOIN rb_spatial_body_states s ON s.membership_id=m.id
  WHERE m.world_id=$1 AND m.membership_state='active'
  AND m.instance_id IN (SELECT own.instance_id FROM rb_world_memberships own
    WHERE own.world_id=$1 AND own.identity_id=$2 AND own.membership_state='active')
