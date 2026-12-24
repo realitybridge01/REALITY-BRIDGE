@@ -51,7 +51,7 @@ const MAX_FACE_CAPTURE_BODY_BYTES = 52 * 1024 * 1024;
 type MultipartPart = { name: string; filename?: string; contentType?: string; data: Buffer };
 async function readMultipart(req: IncomingMessage): Promise<Map<string, MultipartPart>> {
   const contentType = req.headers["content-type"] ?? "";
-  const match = contentType.match(/^multipart\/form-data;\\s*boundary=(?:"([^"]+)"|([^;]+))/i);
+  const match = contentType.match(/^multipart\/form-data;\s*boundary=(?:"([^"]+)"|([^;]+))/i);
   const boundary = match?.[1] ?? match?.[2]?.trim();
   if (!boundary || boundary.length > 200) throw new Error("multipart_boundary_invalid");
   const chunks: Buffer[] = [];
@@ -70,17 +70,17 @@ async function readMultipart(req: IncomingMessage): Promise<Map<string, Multipar
     if (start < 0) break;
     let hs = start + delimiter.length;
     if (body.subarray(hs, hs + 2).toString() === "--") break;
-    if (body.subarray(hs, hs + 2).toString() === "\\r\\n") hs += 2;
-    const he = body.indexOf(Buffer.from("\\r\\n\\r\\n"), hs);
+    if (body.subarray(hs, hs + 2).toString() === "\r\n") hs += 2;
+    const he = body.indexOf(Buffer.from("\r\n\r\n"), hs);
     if (he < 0) throw new Error("multipart_headers_invalid");
     const headers = body.subarray(hs, he).toString("latin1");
     const next = body.indexOf(delimiter, he + 4);
     if (next < 0) throw new Error("multipart_terminator_missing");
     let end = next;
-    if (body.subarray(end - 2, end).toString() === "\\r\\n") end -= 2;
-    const d = headers.match(/content-disposition:\\s*form-data;[^\\r\\n]*name="([^"]+)"(?:;\\s*filename="([^"]*)")?/i);
+    if (body.subarray(end - 2, end).toString() === "\r\n") end -= 2;
+    const d = headers.match(/content-disposition:\s*form-data;[^\r\n]*name="([^"]+)"(?:;\s*filename="([^"]*)")?/i);
     if (!d) throw new Error("multipart_disposition_invalid");
-    const ct = headers.match(/content-type:\\s*([^\\r\\n]+)/i);
+    const ct = headers.match(/content-type:\s*([^\r\n]+)/i);
     if (parts.has(d[1])) throw new Error("multipart_duplicate_field");
     parts.set(d[1], { name:d[1], ...(d[2] !== undefined ? {filename:d[2]} : {}),
       ...(ct ? {contentType:ct[1].trim().toLowerCase()} : {}), data:body.subarray(he+4,end) });
@@ -426,7 +426,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const messageMatch=socialPath.match(/^\/v1\/social\/conversations\/([0-9a-f-]{36})\/messages$/i);
     if(messageMatch&&req.method==="GET"){
       const url=new URL(req.url??"/","http://localhost"),before=url.searchParams.get("before")??undefined;
-      if(before!==undefined&&!/^\\d{1,20}$/.test(before))return json(res,400,{error:"message_cursor_invalid"});
+      if(before!==undefined&&!/^\d{1,20}$/.test(before))return json(res,400,{error:"message_cursor_invalid"});
       return json(res,200,{messages:await listSocialMessages(identityId,messageMatch[1],before)});
     }
     if(messageMatch&&req.method==="POST"){
@@ -438,7 +438,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return json(res,405,{error:"method_not_allowed"});
   }
 
-  const faceCaptureMatch = req.method === "POST" ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-captures$/i) : null;
+  const faceCaptureMatch = req.method === "POST" ? (req.url ?? "").match(/^\/v1\/avatars\/([0-9a-f-]{36})\/face-captures$/i) : null;
   if (faceCaptureMatch) {
     const auth = req.headers.authorization;
     const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
