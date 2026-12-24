@@ -33,15 +33,17 @@ export async function transitionWorld(worldId:string,ownerIdentityId:string,next
  await db.query("COMMIT");return map(row);
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
 export async function createWorldInstance(worldId:string,ownerIdentityId:string,instanceKey:string,capacity=100,regionId:string|null=null){
+ if(!Number.isFinite(capacity)||!Number.isInteger(capacity)||capacity<1||capacity>10000)throw new Error("instance_capacity_invalid");
  const q=await getDatabasePool().query(`INSERT INTO rb_world_instances(world_id,instance_key,capacity,region_id)
- SELECT id,$3,$4,$5 FROM rb_worlds WHERE id=$1 AND owner_identity_id=$2 AND lifecycle_state='published'
+ SELECT w.id,$3,$4,$5 FROM rb_worlds w WHERE w.id=$1 AND w.owner_identity_id=$2 AND w.lifecycle_state='published'
+ AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM rb_world_regions r WHERE r.id=$5 AND r.world_id=w.id))
  RETURNING id,world_id,instance_key,lifecycle_state,capacity,current_population,region_id,started_at,heartbeat_at`,
- [worldId,ownerIdentityId,instanceKey,Math.min(Math.max(capacity,1),10000),regionId]);
+ [worldId,ownerIdentityId,instanceKey,capacity,regionId]);
  if(!q.rows[0])throw new Error("published_world_required_or_not_owned");return q.rows[0];
 }
 export async function enterWorld(worldId:string,identityId:string,instanceId:string,avatarId:string){
  const db=await getDatabasePool().connect();try{await db.query("BEGIN");
- const identity=await db.query("SELECT identity_type,status FROM rb_identities WHERE id=$1 FOR SHARE",[identityId]);
+ const identity=await db.query("SELECT identity_type,status FROM rb_identities WHERE id=$1 FOR UPDATE",[identityId]);
  if(identity.rows[0]?.status!=="active")throw new Error("active_identity_required");
  const avatar=await db.query("SELECT id FROM rb_avatars WHERE id=$1 AND identity_id=$2 AND lifecycle_state='active'",[avatarId,identityId]);
  if(!avatar.rows[0])throw new Error("active_owned_avatar_required");
@@ -71,6 +73,6 @@ export async function leaveWorld(worldId:string,identityId:string){
 export async function getWorldPresence(worldId:string,identityId:string){
  const q=await getDatabasePool().query(`SELECT m.id,m.identity_id,m.avatar_id,m.instance_id,m.position,m.rotation,m.joined_at,m.last_seen_at
  FROM rb_world_memberships m WHERE m.world_id=$1 AND m.membership_state='active'
- AND (EXISTS(SELECT 1 FROM rb_worlds w WHERE w.id=m.world_id AND w.visibility='public') OR m.identity_id=$2)
+ AND (EXISTS(SELECT 1 FROM rb_worlds w WHERE w.id=m.world_id AND (w.visibility='public' OR w.owner_identity_id=$2)))
  ORDER BY m.joined_at LIMIT 500`,[worldId,identityId]);return q.rows;
 }
