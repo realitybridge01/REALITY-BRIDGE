@@ -51,10 +51,10 @@ async function refreshNearby(){if(!activeWorld)return;try{const d=await api("/v1
     const part=await reader.read();if(part.done)break;
     buffer+=decoder.decode(part.value,{stream:true});
     let boundary;
-    while((boundary=buffer.indexOf("\\n\\n"))>=0){
+    while((boundary=buffer.indexOf("\n\n"))>=0){
      const frame=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);
      if(!frame.startsWith("event: presence"))continue;
-     const dataLine=frame.split("\\n").find(line=>line.startsWith("data:"));
+     const dataLine=frame.split("\n").find(line=>line.startsWith("data:"));
      if(!dataLine)continue;
      try{const payload=JSON.parse(dataLine.slice(5).trim());nearbyAvatars=(payload.presence||[]).filter(p=>p.avatar_id!==null);drawWorld()}catch{}
     }
