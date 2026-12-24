@@ -23,14 +23,14 @@ CREATE INDEX IF NOT EXISTS rb_avatar_face_reconstructions_owner_idx ON rb_avatar
 CREATE INDEX IF NOT EXISTS rb_avatar_face_reconstructions_queue_idx ON rb_avatar_face_reconstructions(status, created_at) WHERE status IN ('queued','processing');
 CREATE UNIQUE INDEX IF NOT EXISTS rb_avatar_face_reconstructions_one_active_per_avatar ON rb_avatar_face_reconstructions(avatar_id) WHERE status IN ('queued','processing','review_required');
 CREATE OR REPLACE FUNCTION rb_enforce_avatar_face_reconstruction_owner()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $face_guard$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM rb_avatars a WHERE a.id = NEW.avatar_id AND a.identity_id = NEW.identity_id) THEN
     RAISE EXCEPTION 'face_reconstruction_avatar_owner_mismatch' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END;
-$;
+$face_guard$;
 DROP TRIGGER IF EXISTS rb_avatar_face_reconstruction_owner_guard ON rb_avatar_face_reconstructions;
 CREATE TRIGGER rb_avatar_face_reconstruction_owner_guard
   BEFORE INSERT OR UPDATE OF avatar_id, identity_id ON rb_avatar_face_reconstructions
