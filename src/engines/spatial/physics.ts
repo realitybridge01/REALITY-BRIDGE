@@ -6,9 +6,11 @@ export interface BodyContact {
   normal: { x: number; y: number };
   penetration: number;
 }
+export interface BodyDisplacement { otherMembershipId: string; from: BodyPosition; to: BodyPosition; distance: number }
 export interface CollisionResolution {
   position: BodyPosition;
   contacts: BodyContact[];
+  displacements: BodyDisplacement[];
 }
 const BODY_RADIUS_METERS = 0.38;
 const BODY_HEIGHT_METERS = 1.75;
@@ -61,5 +63,27 @@ export function resolveBodyCollisions(
     }
     if (!changed) break;
   }
-  return { position, contacts };
+  // A moving body transfers a bounded part of its approach into the contacted
+  // body. The destination is rejected if it would overlap a third body.
+  const displacements: BodyDisplacement[] = [];
+  const movement = { x: proposed.x - current.x, y: proposed.y - current.y };
+  for (const contact of contacts) {
+    const body = ordered.find((candidate) => candidate.id === contact.otherMembershipId);
+    if (!body || Math.abs(position.z - body.position.z) >= BODY_HEIGHT_METERS) continue;
+    const approach = movement.x * contact.normal.x + movement.y * contact.normal.y;
+    if (approach <= 0.02 || contact.penetration <= 0.04) continue;
+    const distance = Math.min(0.12, contact.penetration * 0.25, approach * 0.5);
+    if (distance < 0.015) continue;
+    const to = {
+      x: body.position.x - contact.normal.x * distance,
+      y: body.position.y - contact.normal.y * distance,
+      z: body.position.z,
+    };
+    const blocked = ordered.some((other) => {
+      if (other.id === body.id || Math.abs(to.z - other.position.z) >= BODY_HEIGHT_METERS) return false;
+      return Math.hypot(to.x - other.position.x, to.y - other.position.y) < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS;
+    });
+    if (!blocked) displacements.push({ otherMembershipId: body.id, from: { ...body.position }, to, distance });
+  }
+  return { position, contacts, displacements };
 }
