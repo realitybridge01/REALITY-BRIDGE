@@ -157,3 +157,10 @@ Esta etapa mejora la lectura visual del desequilibrio, pero sigue usando segment
 Se sustituyeron los bloques rígidos de brazos y piernas por segmentos conectados mediante puntos articulares calculados en cada fotograma. Cada extremidad se compone de segmentos superior e inferior, con codos y rodillas visibles, muñecas, tobillos y pies. La fase de marcha, el impulso de contacto y la respuesta de caída modifican las posiciones de los puntos para producir flexión y pasos de recuperación. La orientación de cada segmento se calcula a partir de sus extremos, incluyendo segmentos descendentes.
 
 **Alcance real:** es un rig procedural 2.5D basado en segmentos y articulaciones cinemáticas, no un esqueleto glTF/skin con pesos, jerarquía ósea, IK ni dinámica muscular. La profundidad de las articulaciones se aproxima; no hay aún rotación completa 3D de cada articulación, límites anatómicos, foot locking, detección de suelo ni retargeting de animaciones. El servidor sigue siendo autoridad de movimiento y colisión; esta pose solo representa visualmente el estado recibido.
+
+
+### RB-04.9 — Segmentos orientados en espacio 3D y apoyo visual del pie
+
+Los segmentos de extremidades ahora construyen una base ortonormal tridimensional a partir de los puntos inicial y final de cada hueso procedural. El eje longitudinal sigue el vector real entre articulaciones y los otros dos ejes se calculan por producto cruzado, por lo que los brazos y piernas pueden inclinarse también en profundidad, no solo dentro del plano vertical. Se añadieron segmentos de tobillo a pie y una altura mínima visual para evitar que el pie atraviese el plano horizontal durante la pose normal.
+
+**Límites:** el apoyo es una restricción visual local, no una consulta de terreno ni una colisión física. No existe todavía IK de dos huesos, foot locking durante la fase de apoyo, jerarquía de transformaciones, skinning de malla, animación glTF ni sincronización determinista de pose entre clientes. La geometría corporal sigue siendo procedural y el estado físico autoritativo permanece en el servidor.
