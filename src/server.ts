@@ -249,7 +249,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const heartbeat=setInterval(()=>{if(!res.destroyed)res.write(": keep-alive\\n\\n");},20000);
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat};
         worldStreams.add(stream);
-        req.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
+        res.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
         return;
       }
       if(req.method==="POST"&&action==="mobility-signal"){
