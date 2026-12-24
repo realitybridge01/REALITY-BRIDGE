@@ -83,8 +83,17 @@ export async function leaveWorld(worldId:string,identityId:string){
  await db.query("COMMIT");return true;
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
 export async function getWorldPresence(worldId:string,identityId:string){
- const q=await getDatabasePool().query(`SELECT m.id,m.identity_id,m.avatar_id,m.instance_id,m.position,m.rotation,m.joined_at,m.last_seen_at
- FROM rb_world_memberships m WHERE m.world_id=$1 AND m.membership_state='active'
- AND (EXISTS(SELECT 1 FROM rb_worlds w WHERE w.id=m.world_id AND (w.visibility='public' OR w.owner_identity_id=$2)))
- ORDER BY m.joined_at LIMIT 500`,[worldId,identityId]);return q.rows;
+ const q=await getDatabasePool().query(`SELECT m.avatar_id,a.display_name AS avatar_name,m.instance_id,
+ CASE WHEN m.presence_mode='physical' THEN 'live' ELSE 'virtual' END AS presence_label,
+ CASE WHEN m.presence_mode='remote' THEN jsonb_build_object(
+ 'x',round(m.spatial_x::numeric/2)*2,'y',round(m.spatial_y::numeric/2)*2,'z',round(m.spatial_z::numeric/2)*2
+ ) ELSE NULL END AS position,
+ m.motion_state,m.spatial_updated_at
+ FROM rb_world_memberships m
+ LEFT JOIN rb_avatars a ON a.id=m.avatar_id
+ WHERE m.world_id=$1 AND m.membership_state='active'
+ AND m.instance_id IN (SELECT own.instance_id FROM rb_world_memberships own
+   WHERE own.world_id=$1 AND own.identity_id=$2 AND own.membership_state='active')
+ ORDER BY m.last_seen_at DESC LIMIT 100`,[worldId,identityId]);
+ return q.rows;
 }
