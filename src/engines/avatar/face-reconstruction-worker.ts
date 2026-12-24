@@ -1,6 +1,7 @@
 import { getDatabasePool } from "../../system/database.js";
 import { SupabasePrivateFaceObjectStorage } from "./private-face-storage.js";
 import type { FacePresentationStyle } from "./face-reconstruction-types.js";
+import { validateFaceProviderResult } from "./face-profile-validation.js";
 
 type ClaimedJob = {
   id: string;
@@ -54,39 +55,6 @@ async function readLimitedJson(response: Response, maxBytes: number): Promise<un
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   try { return JSON.parse(new TextDecoder().decode(bytes)) as unknown; }
   catch { throw new Error("face_provider_response_invalid_json"); }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function validateProviderResult(value: unknown, style: FacePresentationStyle): {
-  profile: Record<string, unknown>;
-  assets: Record<string, unknown>;
-} {
-  if (!isRecord(value) || !isRecord(value.profile) || !isRecord(value.assets)) {
-    throw new Error("face_provider_response_invalid");
-  }
-  const p = value.profile;
-  if (p.schemaVersion !== 1 || p.reviewRequired !== true || p.presentationStyle !== style ||
-      !isRecord(p.geometry) || !isRecord(p.eyes) || !isRecord(p.skin) ||
-      !Array.isArray(p.skin.marks) || !Array.isArray(p.captureViews) ||
-      !Array.isArray(p.captureExpressions)) {
-    throw new Error("face_provider_profile_schema_invalid");
-  }
-  if (typeof p.eyes.irisColorHex !== "string" || !/^#[0-9a-f]{6}$/i.test(p.eyes.irisColorHex) ||
-      typeof p.skin.baseToneHex !== "string" || !/^#[0-9a-f]{6}$/i.test(p.skin.baseToneHex)) {
-    throw new Error("face_provider_profile_colors_invalid");
-  }
-  for (const mark of p.skin.marks) {
-    if (!isRecord(mark) || typeof mark.kind !== "string" || !isRecord(mark.position) ||
-        typeof mark.position.x !== "number" || typeof mark.position.y !== "number" ||
-        mark.position.x < 0 || mark.position.x > 1 || mark.position.y < 0 || mark.position.y > 1 ||
-        typeof mark.confidence !== "number" || mark.confidence < 0 || mark.confidence > 1) {
-      throw new Error("face_provider_facial_mark_invalid");
-    }
-  }
-  return { profile: p, assets: value.assets };
 }
 
 async function claimOneJob(): Promise<ClaimedJob | null> {
@@ -159,7 +127,7 @@ async function processJob(job: ClaimedJob): Promise<void> {
       throw new Error(response.status >= 500 ? "face_provider_unavailable" : "face_provider_rejected_job");
     }
     const raw: unknown = await readLimitedJson(response, 2 * 1024 * 1024);
-    const result = validateProviderResult(raw, job.presentation_style);
+    const result = validateFaceProviderResult(raw, job.presentation_style, job.id);
     const saved = await getDatabasePool().query(
       `UPDATE rb_avatar_face_reconstructions
        SET status='review_required',face_detail_profile=$2::jsonb,
