@@ -4,7 +4,7 @@ import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
 import {resolveBodyCollisions} from "./physics.js";
-import {calculateBodyBalanceResponse} from "./balance.js";
+import {calculateBodyBalanceResponse,constrainBodyLocomotion} from "./balance.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
 const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
 function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
@@ -36,11 +36,13 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  const lease=await db.query(`SELECT control_mode,expires_at FROM rb_spatial_control_leases WHERE membership_id=$1 AND identity_id=$2 AND session_id=$3 FOR UPDATE`,[m.id,identityId,sessionId]);
  const l=lease.rows[0];if(!l||new Date(l.expires_at).getTime()<=Date.now()||l.control_mode!==input.mode)throw new Error("spatial_control_lease_required");
  if(Number(m.movement_sequence)!==input.expectedSequence)throw new Error("spatial_version_conflict");
- let x=Number(m.spatial_x),y=Number(m.spatial_y),z=Number(m.spatial_z),accuracy:number|null=null;
+ let x=Number(m.spatial_x),y=Number(m.spatial_y),z=Number(m.spatial_z),accuracy:number|null=null,motionState=input.motionState??"unknown";
  let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number;displacedPosition?:{x:number;y:number;z:number};displacedMovementSequence?:number}>=[];
  if(input.mode==="remote"){
   if(!input.position)throw new Error("position_required");
-  x=input.position.x;y=input.position.y;z=input.position.z;
+  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering"}>("SELECT body_state FROM rb_spatial_body_states WHERE membership_id=$1 AND state_until>now() FOR UPDATE",[m.id]);
+  const limited=constrainBodyLocomotion(bodyState.rows[0]?.body_state??"standing",{x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},input.position,motionState);
+  x=limited.position.x;y=limited.position.y;z=limited.position.z;motionState=limited.motionState;
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
@@ -117,10 +119,10 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  const updated=await db.query<MembershipRow>(`UPDATE rb_world_memberships SET presence_mode=$2,spatial_x=$3,spatial_y=$4,spatial_z=$5,
  rotation_x=$6,rotation_y=$7,rotation_z=$8,rotation_w=$9,position_accuracy_m=$10,motion_state=$11,
  movement_sequence=movement_sequence+1,spatial_updated_at=now(),last_seen_at=now()
- WHERE id=$1 AND movement_sequence=$12 RETURNING ${fields}`,[m.id,input.mode,x,y,z,rot.x,rot.y,rot.z,rot.w,accuracy,input.motionState??"unknown",input.expectedSequence]);
+ WHERE id=$1 AND movement_sequence=$12 RETURNING ${fields}`,[m.id,input.mode,x,y,z,rot.x,rot.y,rot.z,rot.w,accuracy,motionState,input.expectedSequence]);
  if(!updated.rows[0])throw new Error("spatial_version_conflict");
  await db.query("UPDATE rb_spatial_control_leases SET expires_at=now()+interval '90 seconds' WHERE membership_id=$1",[m.id]);
- await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'presence.moved',$4::jsonb)",[worldId,m.id,identityId,JSON.stringify({mode:input.mode,sequence:Number(updated.rows[0].movement_sequence),position:{x,y,z},accuracyM:accuracy,motionState:input.motionState??"unknown"})]);
+ await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'presence.moved',$4::jsonb)",[worldId,m.id,identityId,JSON.stringify({mode:input.mode,sequence:Number(updated.rows[0].movement_sequence),position:{x,y,z},accuracyM:accuracy,motionState})]);
  await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"spatial.presence.updated",outcome:"success",source:"spatial-engine",metadata:{worldId,membershipId:m.id,mode:input.mode,sequence:Number(updated.rows[0].movement_sequence)}});
  await db.query("COMMIT");return {...map(updated.rows[0]),contacts:bodyContacts};
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
