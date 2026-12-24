@@ -38,6 +38,11 @@ export async function requestSocialRelationship(actorId:string,targetId:string){
     WHERE id=$1 RETURNING *`,[row.id]);row=accepted.rows[0];
    await appendAuditEventInTransaction(db,{actorIdentityId:actorId,subjectIdentityId:targetId,eventType:"social.relationship.accepted",outcome:"success",source:"social-engine",metadata:{relationshipId:row.id}});
   }else throw new Error("relationship_request_pending");
+ }else if(row?.relationship_state==="rejected"){
+  const reopened=await db.query(`UPDATE rb_social_relationships SET requester_identity_id=$2,addressee_identity_id=$3,
+   relationship_state='pending',blocked_by_identity_id=NULL,updated_at=now() WHERE id=$1 RETURNING *`,[row.id,actorId,targetId]);
+  row=reopened.rows[0];
+  await appendAuditEventInTransaction(db,{actorIdentityId:actorId,subjectIdentityId:targetId,eventType:"social.relationship.requested",outcome:"success",source:"social-engine",metadata:{relationshipId:row.id}});
  }else{
   const inserted=await db.query(`INSERT INTO rb_social_relationships(requester_identity_id,addressee_identity_id)
    VALUES($1,$2) RETURNING *`,[actorId,targetId]);row=inserted.rows[0];
