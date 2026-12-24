@@ -39,11 +39,11 @@ RB-06 owns the economic rules of REALITY BRIDGE. The foundation separates the si
 - Refunds should first offer JaXcoin when legally permissible and accepted. If declined or monetary refund is legally required, the original payment route must be supported.
 
 ## Database foundation
-Migration 019 creates rb_wallets, rb_wallet_transactions, rb_wallet_ledger_entries, rb_wallet_transfers, rb_wallet_monthly_transfer_usage and rb_wallet_conversion_rules.
+Migration 019 creates rb_wallets, rb_wallet_transactions, rb_wallet_ledger_entries, rb_wallet_transfers, rb_wallet_monthly_transfer_usage and rb_wallet_conversion_rules. Migration 020 adds the server-managed purchase catalog, pending purchase orders and provider-event idempotency. Migration 021 seeds fixed JaXcoin packages at USD 1 = 2 JaX; no JaXReal package is seeded until its denomination and USD price are approved.
 Conversion is disabled by default pending regulatory and commercial approval. The database only permits the JaXReal-to-JaXcoin direction.
 
 ## Integration status
-This phase adds the database schema, pure domain policy, wallet read repository and transactional peer-transfer repository. The transfer repository locks both identities and wallets, atomically reserves combined monthly USD usage, writes paired ledger entries, and appends an audit event. It is not yet exposed through HTTP. The API does not create purchased balances, connect a payment provider, calculate JaXReal USD valuation, or execute settlement/refund workflows. Those require verified provider webhooks and an approved authoritative valuation source before wallets can hold purchased value.
+This phase adds the database schema, pure domain policy, wallet read repository, transactional peer-transfer repository and purchase-order service. Purchase orders read price and credit units from the server-managed SKU catalog; creating an order never credits a wallet. A separate credit function requires a provider-verified event, validates the captured USD amount against the order, deduplicates provider event IDs, posts the wallet ledger entry and appends an audit event in one transaction. No provider-specific signature adapter, checkout-session creation, webhook HTTP endpoint, JaXReal pricing, settlement or refund workflow is connected yet. The credit function must only be called by a trusted adapter after signature verification and direct provider-side payment confirmation.
 
 ## Regulatory boundary
 The legal classification of purchase, custody, transfer, conversion, refund and merchant-settlement flows must be reviewed for each launch jurisdiction with qualified counsel and the selected regulated payment provider. Product limits do not replace statutory controls.
