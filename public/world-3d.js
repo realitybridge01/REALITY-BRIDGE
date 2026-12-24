@@ -51,10 +51,22 @@ if (canvas && fallback) {
       }
       const C={ground:[.035,.09,.13,1],building:[.10,.27,.36,1],glass:[.13,.43,.52,1],player:[.36,.93,.82,1],head:[.88,.98,.96,1],other:[.57,.48,.94,1],live:[.96,.68,.22,1],line:[.13,.24,.30,1]};
       function bone(vp,a,b,width,depth,color){
-        const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,length=Math.hypot(dx,dy,dz);
+        const direction=[b.x-a.x,b.y-a.y,b.z-a.z],length=Math.hypot(...direction);
         if(length<.001)return;
-        const angle=Math.atan2(-dx,dy);
-        cubeTilt(vp,(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,width,length,depth,color,angle);
+        const y=direction.map(v=>v/length),reference=Math.abs(y[2])>.92?[0,1,0]:[0,0,1];
+        const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+        const unit=v=>{const n=Math.hypot(...v)||1;return v.map(q=>q/n)};
+        const x=unit(cross(reference,y)),z=unit(cross(x,y)),m=identity();
+        m[0]=x[0]*width;m[1]=x[1]*width;m[2]=x[2]*width;
+        m[4]=y[0]*length;m[5]=y[1]*length;m[6]=y[2]*length;
+        m[8]=z[0]*depth;m[9]=z[1]*depth;m[10]=z[2]*depth;
+        m[12]=(a.x+b.x)/2;m[13]=(a.y+b.y)/2;m[14]=(a.z+b.z)/2;
+        gl.uniform1i(useTextureLocation,0);gl.uniform1i(useNormalMapLocation,0);gl.uniform1i(useRoughnessMapLocation,0);
+        gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);
+        gl.disableVertexAttribArray(normalLocation);gl.vertexAttrib3f(normalLocation,0,1,0);
+        gl.disableVertexAttribArray(tangentLocation);gl.vertexAttrib4f(tangentLocation,1,0,0,1);
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+        gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,m));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36);
       }
       function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null){
         const moving=motion==="walking"||motion==="running";
@@ -89,10 +101,12 @@ if (canvas && fallback) {
           cube(vp,elbow.x,elbow.y,elbow.z,.15,.15,.16,color);
           const hip={x:x+side*.14+rx,y:hipY,z:z+rz};
           const knee={x:hip.x+side*(swing*.55)+stepX*side,y:hipY-.29+fallAmount*.06,z:hip.z+swing*side*.42+stepZ*side};
-          const ankle={x:knee.x+stepX*side*.35,y:knee.y-.28+fallAmount*.05,z:knee.z-swing*side*.22};
-          bone(vp,hip,knee,.16,.19,color);bone(vp,knee,ankle,.135,.16,color);
+          const ankle={x:knee.x+stepX*side*.35,y:Math.max(.075,knee.y-.28+fallAmount*.05),z:knee.z-swing*side*.22};
+          const foot={x:ankle.x+stepX*side*.25,y:.055,z:ankle.z+.12};
+          bone(vp,hip,knee,.16,.19,color);bone(vp,knee,ankle,.135,.16,color);bone(vp,ankle,foot,.105,.12,color);
           cube(vp,knee.x,knee.y,knee.z,.17,.17,.18,color);
-          cube(vp,ankle.x,ankle.y-.035,ankle.z+.035,.23,.09,.34,color);
+          cube(vp,ankle.x,ankle.y,ankle.z,.13,.13,.14,color);
+          cube(vp,foot.x,foot.y,foot.z,.23,.09,.34,color);
         }
       }
       let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null,loadedFaceNormalTexture=null,requestedNormalUrl=null,loadedFaceRoughnessTexture=null,requestedRoughnessUrl=null;
