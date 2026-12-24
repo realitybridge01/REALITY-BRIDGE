@@ -14,6 +14,25 @@ function objectUrl(baseUrl: string, bucket: string, key: string): string {
 }
 
 export class SupabasePrivateFaceObjectStorage implements PrivateFaceObjectStorage {
+  private bucketVerified = false;
+
+  private async assertPrivateBucket(url: string, serviceKey: string, bucket: string): Promise<void> {
+    if (this.bucketVerified) return;
+    const response = await fetch(`${url}/storage/v1/bucket/${encodeURIComponent(bucket)}`, {
+      headers: { authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error("private_face_storage_bucket_unavailable");
+    }
+    let metadata: unknown;
+    try { metadata = await response.json(); } catch { throw new Error("private_face_storage_bucket_invalid_response"); }
+    if (!metadata || typeof metadata !== "object" || (metadata as Record<string, unknown>).public !== false) {
+      throw new Error("face_capture_bucket_must_be_private");
+    }
+    this.bucketVerified = true;
+  }
   async putPrivate(input: { key: string; contentType: string; bytes: Uint8Array }): Promise<void> {
     const { url, serviceKey, bucket } = config();
     const response = await fetch(objectUrl(url, bucket, input.key), {
