@@ -164,3 +164,10 @@ Se sustituyeron los bloques rígidos de brazos y piernas por segmentos conectado
 Los segmentos de extremidades ahora construyen una base ortonormal tridimensional a partir de los puntos inicial y final de cada hueso procedural. El eje longitudinal sigue el vector real entre articulaciones y los otros dos ejes se calculan por producto cruzado, por lo que los brazos y piernas pueden inclinarse también en profundidad, no solo dentro del plano vertical. Se añadieron segmentos de tobillo a pie y una altura mínima visual para evitar que el pie atraviese el plano horizontal durante la pose normal.
 
 **Límites:** el apoyo es una restricción visual local, no una consulta de terreno ni una colisión física. No existe todavía IK de dos huesos, foot locking durante la fase de apoyo, jerarquía de transformaciones, skinning de malla, animación glTF ni sincronización determinista de pose entre clientes. La geometría corporal sigue siendo procedural y el estado físico autoritativo permanece en el servidor.
+
+
+### RB-04.10 — IK de dos huesos y fase de apoyo
+
+Las piernas ahora resuelven la posición de la rodilla mediante una solución geométrica de dos segmentos: el objetivo del tobillo define el eje cadera-tobillo, la ley de cosenos determina la distancia sobre ese eje y un vector de flexión selecciona el plano de la rodilla. Las longitudes se mantienen acotadas para evitar soluciones degeneradas cuando el objetivo queda fuera del alcance de la pierna. La fase de marcha distingue apoyo y oscilación: durante el apoyo fija la altura del pie y reduce su desplazamiento local; durante la oscilación eleva el pie y lo desplaza con la zancada.
+
+**Límites:** el apoyo todavía se calcula en coordenadas locales del avatar y no conserva un punto de contacto fijo en coordenadas mundiales mientras el cuerpo avanza. No es foot locking completo ni IK de brazos. El objetivo del tobillo es procedural, no procede de un controlador de locomoción, terreno o colisión. No hay todavía centro de masa, límites articulares anatómicos ni simulación dinámica.
