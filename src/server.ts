@@ -456,7 +456,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const assets=result.rows[0]?.result_asset_manifest;
     if(!assets||typeof assets!=="object")return json(res,404,{error:"face_assets_not_found"});
     const entries=Object.entries(assets as Record<string,unknown>);
-    if(entries.length!==5)return json(res,409,{error:"face_asset_manifest_incomplete"});
+    const requiredAssetNames=["headMesh","baseColor","normal","roughness","preview"];
+    if(entries.length!==5||requiredAssetNames.some(name=>!Object.prototype.hasOwnProperty.call(assets,name)))
+      return json(res,409,{error:"face_asset_manifest_incomplete"});
     try {
       const storage=new SupabasePrivateFaceObjectStorage();
       const signedAssets=await Promise.all(entries.map(async ([name,value])=>{
