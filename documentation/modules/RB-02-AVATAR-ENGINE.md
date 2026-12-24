@@ -76,7 +76,9 @@ Every reconstructed attribute should retain provenance and a confidence score. L
 Generate a high-quality master head asset and device-specific optimized derivatives. Desktop/high-end XR may use dense geometry, high-resolution textures and strand hair; mobile uses baked detail, optimized topology, texture atlases and lower LODs. Optimization must preserve recognizable marks and eye color rather than deleting identity-defining features.
 
 ## Face reconstruction contracts and status
-- Migrations 022–023 define private job and multi-image capture metadata; neither migration stores image bytes or invokes an AI provider.
+- Migrations 022–024 define private job and multi-image capture metadata; image bytes remain outside PostgreSQL.
+- src/engines/avatar/face-capture-intake.ts implements a consent-bound intake service with an injected private-storage adapter. It validates required captures (front/neutral, front/smiling, left profile/neutral, right profile/neutral), unique view/expression pairs, 4–7 images, 10 MiB per image, 50 MiB total, JPEG/PNG/WebP signatures and SHA-256 hashes. It creates the job and capture metadata in one database transaction, audits creation and attempts to remove stored objects if persistence fails.
+- The storage adapter is an interface only: no concrete private object-storage provider, multipart HTTP endpoint, malware scanner, image decoder/dimension validator or reconstruction worker is wired yet. Signature checks are not a substitute for content scanning.
 - Types are defined in src/engines/avatar/face-reconstruction-types.ts, including capture view/expression contracts, smile features, expression-specific detail layers and seven-shot/50 MiB set limits.
 - Minimum capture set: front/neutral, front/smiling, left profile/neutral and right profile/neutral. Three-quarter views and optional frown/eye-squint captures improve fitting; capture set limits are defined in the type contract.
 - Deferred: private binary upload/storage, scanning, provider adapter and worker, face mesh fitting, approval UI, asset CDN and renderer integration.
