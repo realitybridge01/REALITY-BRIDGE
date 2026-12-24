@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
 import { authenticateIdentity, consumeLoginAttempt } from "./engines/identity/authentication.js";
 import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
 import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
@@ -48,6 +49,16 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method === "GET" && (req.url === "/" || req.url === "/app")) {
+    try {
+      const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+      res.end(html);
+    } catch {
+      json(res, 503, { error: "web_client_unavailable" });
+    }
+    return;
+  }
   if (req.method === "GET" && req.url === "/health/live") {
     return json(res, 200, livenessPayload());
   }
