@@ -77,3 +77,40 @@ Client contract:
 - `pause` / `stop`: freeze physical avatar updates; never extrapolate through missing GPS.
 
 Motion labels remain advisory. GPS alone cannot reliably distinguish a pedestrian from a passenger in a vehicle, and this engine does not yet integrate Android Activity Recognition, Apple Core Motion, road/rail datasets, crossing detection, or device haptics/audio. A caution geofence is only as trustworthy as its operator-supplied geometry. This is a conservative interaction policy, not a certified pedestrian-safety system or emergency service.
+
+## RB-04.4 — Native Mobility Sensor Bridge
+
+The server accepts normalized observations from native clients through:
+- `POST /v1/worlds/:id/mobility-signal`
+- Bearer session required; membership must be active and in `physical` mode.
+- JSON body: `{"platform":"android","activity":"walking","confidence":86,"sampledAt":"2026-12-23T18:00:00.000Z"}`.
+- `platform`: `android` or `ios`; `activity`: `stationary`, `walking`, `running`, `vehicle`, `unknown`; confidence 0–100.
+- Observations older than 120 seconds or more than 5 seconds in the future are rejected.
+- HTTP 202 means accepted for advisory processing, not that the device or its classification was verified.
+
+The safety-status endpoint considers the newest observation received within 30 seconds only when its confidence is at least 70. It reports the source, sample time, confidence and whether it influenced the decision. A client can forge these fields; the backend does not treat them as attestation or as the sole basis for safety decisions. GPS plausibility and geofence policy remain independent safeguards.
+
+### Native adapter responsibilities
+
+Android adapter:
+- Use the platform Activity Recognition API / Activity Recognition Transition API with explicit runtime permission and user-visible disclosure.
+- Normalize detected activity to the shared enum and preserve the platform confidence.
+- Subscribe only while the user has explicitly enabled physical-presence mode; stop updates on leave, logout, permission revocation or app disable.
+- Use fused location provider for location, not accelerometer-only dead reckoning; never claim background updates are available without required permissions and OS policy compliance.
+
+iOS adapter:
+- Use Core Motion activity classification where available, with authorization/availability checks and conservative fallback to `unknown`.
+- Normalize stationary, walking, running and automotive observations to the shared enum.
+- Stop motion/location updates when physical presence ends or permission is revoked.
+- Do not infer that a device is being held by the identity owner.
+
+Shared client behavior:
+- Submit sampledAt as the sensor sample time, not the upload time.
+- Throttle uploads (suggested 10–15 seconds while physical mode is active, and immediately on meaningful transition); avoid continuous high-rate telemetry.
+- Never transmit raw accelerometer/gyroscope streams in this API.
+- On signal loss, do not reuse stale classifications; safety status falls back to GPS and server-observed state.
+- Haptic/audio feedback is a client capability and must respect OS focus, accessibility settings and user preferences. Never issue an alert that encourages looking at the display while moving.
+
+### Data minimization and limitations
+
+Sensor observations are sensitive mobility data. Migration 017 removes the immutable trigger and provides `rb_purge_mobility_sensor_events(interval)`, constrained to 1–90 days; operations must schedule the purge and publish a retention policy before production. Current endpoint stores normalized activity only, not raw sensor samples or biometric data. This is a backend ingestion contract, not completed Android/iOS native code: the repository currently has no native application targets. Platform SDK integration, permission UX, background behavior, haptics/audio and device testing remain pending.
