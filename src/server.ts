@@ -14,6 +14,7 @@ import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
+import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { livenessPayload } from "./system/health.js";
 
@@ -157,7 +158,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -173,6 +174,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
       if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
+      if(req.method==="GET"&&action==="safety-status"){
+        try{return json(res,200,{safety:await getMobilitySafetyStatus(id,session.identityId)});}
+        catch(error){const code=error instanceof Error?error.message:"mobility_safety_unavailable";return json(res,code==="active_world_membership_required"?404:400,{error:code});}
+      }
       if(req.method==="GET"&&action==="safety-zones"){
         try{return json(res,200,{zones:await listSafetyZones(id,session.identityId)});}
         catch{return json(res,404,{error:"world_not_available"});}
