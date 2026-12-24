@@ -131,7 +131,7 @@ if (canvas && fallback) {
             if(indexType===gl.UNSIGNED_INT&&!gl.getExtension("OES_element_index_uint"))throw new Error("face_mesh_uint_indices_unsupported");
             indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
           }
-          loadedFaceMesh={positionBuffer,basePositions:positions,morphTargets,uvBuffer,normalBuffer,tangentBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType,indexed:!!indices};
+          loadedFaceMesh={positionBuffer,basePositions:positions,morphTargets,lastMorphSignature:"",uvBuffer,normalBuffer,tangentBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType,indexed:!!indices};
         }catch(error){console.warn("REALITY BRIDGE: no se pudo cargar la malla facial aprobada; se conserva la cabeza provisional.",error);requestedFaceUrl=null;}
       }
 
@@ -154,14 +154,13 @@ if (canvas && fallback) {
         const weights=state?.faceExpressionWeights||{},blinkTargets=loadedFaceMesh.morphTargets.filter(target=>/blink|eye.?close|eyes.?close|close.?eyes/.test(target.name));
         const blinkPhase=(time%5.1),blink=blinkPhase<.16?Math.sin(Math.PI*blinkPhase/.16):0;
         if(loadedFaceMesh.morphTargets.length){
-          const deformed=new Float32Array(loadedFaceMesh.basePositions);
-          for(const target of loadedFaceMesh.morphTargets){
-            let weight=Number(weights[target.name]??target.defaultWeight)||0;
-            if(blinkTargets.includes(target))weight=Math.max(weight,blink);
-            weight=Math.max(-1,Math.min(1,weight));
-            if(weight!==0)for(let i=0;i<deformed.length;i++)deformed[i]+=target.delta[i]*weight;
+          const values=loadedFaceMesh.morphTargets.map(target=>{let weight=Number(weights[target.name]??target.defaultWeight)||0;if(blinkTargets.includes(target))weight=Math.max(weight,blink);return Math.max(-1,Math.min(1,weight));});
+          const signature=values.map(value=>value.toFixed(4)).join(",");
+          if(signature!==loadedFaceMesh.lastMorphSignature){
+            const deformed=new Float32Array(loadedFaceMesh.basePositions);
+            for(let targetIndex=0;targetIndex<loadedFaceMesh.morphTargets.length;targetIndex++){const weight=values[targetIndex],delta=loadedFaceMesh.morphTargets[targetIndex].delta;if(weight!==0)for(let i=0;i<deformed.length;i++)deformed[i]+=delta[i]*weight;}
+            gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,deformed,gl.DYNAMIC_DRAW);loadedFaceMesh.lastMorphSignature=signature;
           }
-          gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,deformed,gl.DYNAMIC_DRAW);
         }
         gl.uniform1i(useTextureLocation,!!loadedFaceTexture?1:0);if(loadedFaceTexture){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,loadedFaceTexture);gl.uniform1i(textureLocation,0);}
         gl.uniform1i(useNormalMapLocation,!!loadedFaceNormalTexture&&!!loadedFaceMesh.tangentBuffer?1:0);if(loadedFaceNormalTexture&&loadedFaceMesh.tangentBuffer){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,loadedFaceNormalTexture);gl.uniform1i(normalMapLocation,1);}
