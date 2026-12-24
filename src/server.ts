@@ -14,7 +14,7 @@ import { updateAvatarProfile, listAvatarRevisions, approveFaceReconstruction } f
 import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
-import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
+import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
 import { validateMobilitySensorObservation } from "./engines/spatial/mobility-sensor.js";
@@ -33,6 +33,11 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> };
 const worldStreams = new Set<WorldStream>();
+async function broadcastBodyState(event:{worldId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number}):Promise<void>{
+ const streams=[...worldStreams].filter(stream=>stream.worldId===event.worldId&&!stream.response.destroyed);
+ const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,occurredAt:new Date().toISOString()};
+ for(const stream of streams)if(!stream.response.destroyed)stream.response.write("event: body-state\\ndata: "+JSON.stringify(payload)+"\\n\\n");
+}
 async function broadcastWorldPresence(worldId: string): Promise<void> {
   const streams = [...worldStreams].filter((stream) => stream.worldId === worldId && !stream.response.destroyed);
   await Promise.all(streams.map(async (stream) => {
@@ -797,6 +802,13 @@ const server = createServer((req, res) => {
   void route(req, res).catch(() => json(res, 500, { error: "internal_error" }));
 });
 
+let bodySimulationBusy=false;
+const bodySimulationTimer=setInterval(()=>{
+ if(bodySimulationBusy||shuttingDown)return;
+ bodySimulationBusy=true;
+ void advanceBodyRecovery(200).then(events=>{for(const event of events)void broadcastBodyState(event);}).catch(()=>{}).finally(()=>{bodySimulationBusy=false;});
+},250);
+bodySimulationTimer.unref();
 server.listen(port, host, () => {
   process.stdout.write(`REALITY BRIDGE API listening on http://${host}:${port}\n`);
 });
@@ -805,6 +817,7 @@ let shuttingDown = false;
 function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(bodySimulationTimer);
   server.close(() => {
     void closeDatabase().finally(() => process.exit(0));
   });
