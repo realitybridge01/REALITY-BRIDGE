@@ -19,6 +19,8 @@ import { validateMobilitySensorObservation } from "./engines/spatial/mobility-se
 import { recordMobilitySensorObservation } from "./engines/spatial/mobility-sensor-repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { livenessPayload } from "./system/health.js";
+import { validateSocialMessage, validateSocialGroup, validateSocialPrivacy } from "./engines/social/types.js";
+import { getSocialProfile, updateSocialProfile, listSocialRelationships, requestSocialRelationship, respondSocialRelationship, createSocialGroup, listSocialGroups, joinSocialGroup, leaveSocialGroup, createDirectConversation, sendSocialMessage, listSocialMessages, listSocialConversations } from "./engines/social/repository.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
@@ -248,6 +250,66 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const left=await leaveWorld(id,session.identityId);return json(res,left?200:404,left?{left:true}:{error:"not_in_world"});
       }
     }
+  }
+  if (req.url === "/v1/social/profile" || req.url === "/v1/social/relationships" ||
+      req.url === "/v1/social/groups" || req.url === "/v1/social/conversations" ||
+      /^\\/v1\\/social\\/(relationships|groups|conversations)\\/[0-9a-f-]{36}(?:\\/(accept|reject|block|unblock|join|leave|messages))?$/i.test(req.url ?? "")) {
+    const authorization=req.headers.authorization;
+    const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
+    const session=await findActiveSession(token);
+    if(!session)return json(res,401,{error:"unauthenticated"});
+    const identityId=session.identityId;
+    if(req.method==="GET"&&req.url==="/v1/social/profile")return json(res,200,{profile:await getSocialProfile(identityId)});
+    if(req.method==="PATCH"&&req.url==="/v1/social/profile"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const v=validateSocialPrivacy(body);if(!v.valid)return json(res,400,{error:"social_privacy_invalid",details:v.errors});
+      return json(res,200,{profile:await updateSocialProfile(identityId,v.value)});
+    }
+    if(req.method==="GET"&&req.url==="/v1/social/relationships")return json(res,200,{relationships:await listSocialRelationships(identityId)});
+    if(req.method==="POST"&&req.url==="/v1/social/relationships"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const target=body&&typeof body==="object"&&!Array.isArray(body)?(body as Record<string,unknown>).identityId:null;
+      if(typeof target!=="string")return json(res,400,{error:"identity_id_required"});
+      try{return json(res,201,{relationship:await requestSocialRelationship(identityId,target)});}
+      catch(error){const code=error instanceof Error?error.message:"relationship_request_failed";return json(res,code==="target_identity_not_found"?404:409,{error:code});}
+    }
+    if(req.method==="POST"&&/^\\/v1\\/social\\/relationships\\/[0-9a-f-]{36}\\/(accept|reject|block|unblock)$/i.test(req.url??"")){
+      const m=(req.url??"").match(/^\\/v1\\/social\\/relationships\\/([0-9a-f-]{36})\\/(accept|reject|block|unblock)$/i)!;
+      try{return json(res,200,{relationship:await respondSocialRelationship(identityId,m[1],m[2] as "accept"|"reject"|"block"|"unblock")});}
+      catch(error){const code=error instanceof Error?error.message:"relationship_action_failed";return json(res,code==="relationship_not_found"?404:403,{error:code});}
+    }
+    if(req.method==="GET"&&req.url==="/v1/social/groups")return json(res,200,{groups:await listSocialGroups(identityId)});
+    if(req.method==="POST"&&req.url==="/v1/social/groups"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const v=validateSocialGroup(body);if(!v.valid)return json(res,400,{error:"social_group_invalid",details:v.errors});
+      return json(res,201,{group:await createSocialGroup(identityId,v.value)});
+    }
+    const groupMatch=(req.url??"").match(/^\\/v1\\/social\\/groups\\/([0-9a-f-]{36})\\/(join|leave)$/i);
+    if(req.method==="POST"&&groupMatch){
+      try{if(groupMatch[2]==="join")return json(res,200,{joined:await joinSocialGroup(identityId,groupMatch[1])});
+        return json(res,200,{left:await leaveSocialGroup(identityId,groupMatch[1])});}
+      catch(error){const code=error instanceof Error?error.message:"group_action_failed";return json(res,code==="group_not_found"?404:409,{error:code});}
+    }
+    if(req.method==="GET"&&req.url==="/v1/social/conversations")return json(res,200,{conversations:await listSocialConversations(identityId)});
+    if(req.method==="POST"&&req.url==="/v1/social/conversations"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const target=body&&typeof body==="object"&&!Array.isArray(body)?(body as Record<string,unknown>).identityId:null;
+      if(typeof target!=="string")return json(res,400,{error:"identity_id_required"});
+      try{return json(res,201,{conversation:await createDirectConversation(identityId,target)});}
+      catch(error){const code=error instanceof Error?error.message:"conversation_creation_failed";return json(res,code==="direct_messages_not_allowed"||code==="relationship_blocked"?403:409,{error:code});}
+    }
+    const messageMatch=(req.url??"").match(/^\\/v1\\/social\\/conversations\\/([0-9a-f-]{36})\\/messages$/i);
+    if(messageMatch&&req.method==="GET"){
+      const url=new URL(req.url??"/","http://localhost"),before=url.searchParams.get("before")??undefined;
+      return json(res,200,{messages:await listSocialMessages(identityId,messageMatch[1],before)});
+    }
+    if(messageMatch&&req.method==="POST"){
+      let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+      const v=validateSocialMessage(body);if(!v.valid)return json(res,400,{error:"social_message_invalid",details:v.errors});
+      try{return json(res,201,{message:await sendSocialMessage(identityId,messageMatch[1],v.value.body)});}
+      catch(error){const code=error instanceof Error?error.message:"message_send_failed";return json(res,code==="conversation_membership_required"?403:409,{error:code});}
+    }
+    return json(res,405,{error:"method_not_allowed"});
   }
   if (req.url === "/v1/avatars" || /^\\/v1\\/avatars\\/[0-9a-f-]{36}(?:\\/(?:revisions|default|activate))?$/i.test(req.url ?? "")) {
     const authorization=req.headers.authorization;
