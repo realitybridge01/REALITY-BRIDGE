@@ -47,12 +47,15 @@ if (canvas && fallback) {
         const swing=moving?Math.sin(phase)*.24:0;
         const bob=moving?Math.abs(Math.cos(phase))*.055:0;
         const sway=moving?Math.sin(phase)*.045:0;
-        cube(vp,x,.86+bob,z,.52,1.02,.30,color);
-        if(!(isOwn&&drawFaceHead(vp,x,z,state,time)))cube(vp,x,1.66+bob,z,.42,.42,.42,headColor);
-        cube(vp,x-.34,.94+bob,z+sway,.18,.78,.20,color);
-        cube(vp,x+.34,.94+bob,z-sway,.18,.78,.20,color);
-        cube(vp,x-.16,.30+bob,z+swing,.19,.58,.22,color);
-        cube(vp,x+.16,.30+bob,z-swing,.19,.58,.22,color);
+        const reaction=isOwn?state?.contactReaction:null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
+        const recoil=age<650?Math.exp(-age/190)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
+        const rx=recoil*(Number(reaction?.normal?.x)||0)*.16,rz=recoil*(Number(reaction?.normal?.y)||0)*.16;
+        cube(vp,x+rx,.86+bob,z+rz,.52,1.02,.30,color);
+        if(!(isOwn&&drawFaceHead(vp,x+rx,z+rz,state,time)))cube(vp,x+rx,1.66+bob,z+rz,.42,.42,.42,headColor);
+        cube(vp,x-.34+rx,.94+bob,z+sway+rz,.18,.78,.20,color);
+        cube(vp,x+.34+rx,.94+bob,z-sway+rz,.18,.78,.20,color);
+        cube(vp,x-.16+rx,.30+bob,z+swing+rz,.19,.58,.22,color);
+        cube(vp,x+.16+rx,.30+bob,z-swing+rz,.19,.58,.22,color);
       }
       let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null,loadedFaceNormalTexture=null,requestedNormalUrl=null,loadedFaceRoughnessTexture=null,requestedRoughnessUrl=null;
       async function loadApprovedFace(url){
