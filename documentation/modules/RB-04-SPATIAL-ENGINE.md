@@ -234,3 +234,12 @@ El servidor ejecuta un ciclo cada 250 ms y reclama hasta 200 estados vencidos co
 El servidor difunde `body-state` por SSE. Antes de enviar el evento, comprueba que el avatar pertenezca a la instantanea de presencia visible para cada conexion, evitando filtrar estados entre instancias distintas del mismo mundo. Las instantaneas iniciales y de reconciliacion incluyen estado corporal, equilibrio, impulso, orientacion y secuencia de movimiento. La recuperacion ya no depende de que el usuario genere otro movimiento. Solo se procesan membresias activas en modo `remote`; presencia fisica/LIVE y espectadores quedan fuera.
 
 **Limites operativos:** el ciclo necesita que la migracion 027 este aplicada. El temporizador es local al proceso; `SKIP LOCKED` permite multiples procesos, pero no sustituye un servicio dedicado ni particion por region. La transicion de recuperacion es un modelo de estados, no una simulacion continua de gravedad, masa, suelo o ragdoll. No se han ejecutado compilacion, migraciones, pruebas automatizadas ni pruebas multiusuario.
+
+
+### RB-04.19 — Control de locomoción durante caída y recuperación
+
+El servidor consulta y bloquea la fila corporal de la membresía dentro de la misma transacción de movimiento. Mientras el estado vigente sea `fallen` o `recovering`, rechaza cualquier actualización de locomoción remota con `body_recovery_in_progress` (HTTP 423); no cambia posición, orientación ni secuencia. Las operaciones independientes de salida del mundo y liberación de control permanecen disponibles.
+
+Durante `staggering`, el servidor limita cada desplazamiento horizontal a 0.35 m por actualización y convierte una solicitud de carrera en caminata. En estado `standing`, conserva el movimiento solicitado. Los vencimientos ya alcanzados no bloquean movimiento mientras el ciclo de recuperación termina de procesarlos. El cliente detiene las entradas locales durante caída/levantamiento y muestra el estado corporal, pero la restricción decisiva permanece en el servidor.
+
+**Límites:** el límite de 0.35 m es por solicitud, no una velocidad temporal calibrada; una cadencia de solicitudes anormal podría aumentar la velocidad agregada. La recuperación sigue dependiendo de la migración 027 aplicada y del ciclo RB-04.18 activo. Se agregaron pruebas unitarias para caída, recuperación, tambaleo y postura estable, pero no se han ejecutado compilación, pruebas ni validación multiusuario.
