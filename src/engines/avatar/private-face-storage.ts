@@ -1,0 +1,50 @@
+import type { PrivateFaceObjectStorage } from "./face-capture-intake.js";
+
+function config(): { url: string; serviceKey: string; bucket: string } {
+  const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const bucket = process.env.FACE_CAPTURE_PRIVATE_BUCKET ?? "private-face-captures";
+  if (!url || !serviceKey) throw new Error("private_face_storage_not_configured");
+  if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(bucket)) throw new Error("private_face_storage_bucket_invalid");
+  return { url, serviceKey, bucket };
+}
+
+function objectUrl(baseUrl: string, bucket: string, key: string): string {
+  return `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${key.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export class SupabasePrivateFaceObjectStorage implements PrivateFaceObjectStorage {
+  async putPrivate(input: { key: string; contentType: string; bytes: Uint8Array }): Promise<void> {
+    const { url, serviceKey, bucket } = config();
+    const response = await fetch(objectUrl(url, bucket, input.key), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        "content-type": input.contentType,
+        "x-upsert": "false",
+        "cache-control": "private, max-age=0, no-store",
+      },
+      body: input.bytes,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      const status = response.status;
+      await response.body?.cancel();
+      throw new Error(status === 409 ? "private_face_object_already_exists" : "private_face_storage_upload_failed");
+    }
+  }
+
+  async deletePrivate(key: string): Promise<void> {
+    const { url, serviceKey, bucket } = config();
+    const response = await fetch(objectUrl(url, bucket, key), {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok && response.status !== 404) {
+      await response.body?.cancel();
+      throw new Error("private_face_storage_delete_failed");
+    }
+  }
+}
