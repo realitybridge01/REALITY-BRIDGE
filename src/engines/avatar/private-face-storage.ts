@@ -35,6 +35,7 @@ export class SupabasePrivateFaceObjectStorage implements PrivateFaceObjectStorag
   }
   async putPrivate(input: { key: string; contentType: string; bytes: Uint8Array }): Promise<void> {
     const { url, serviceKey, bucket } = config();
+    await this.assertPrivateBucket(url, serviceKey, bucket);
     const response = await fetch(objectUrl(url, bucket, input.key), {
       method: "POST",
       headers: {
