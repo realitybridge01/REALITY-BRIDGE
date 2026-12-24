@@ -439,6 +439,31 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return json(res,405,{error:"method_not_allowed"});
   }
 
+  const faceReconstructionStatusMatch = req.method === "GET"
+    ? (req.url ?? "").match(/^\/v1\/avatars\/([0-9a-f-]{36})\/face-reconstructions\/([0-9a-f-]{36})$/i) : null;
+  if (faceReconstructionStatusMatch) {
+    const authorization = req.headers.authorization;
+    const token = typeof authorization === "string" && authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    if (!session) return json(res, 401, { error: "unauthenticated" });
+    const result = await getDatabasePool().query(
+      `SELECT r.id,r.status,r.presentation_style,r.face_detail_profile,r.failure_code,
+         r.processing_attempts,r.created_at,r.updated_at,r.source_delete_after,r.source_deleted_at,
+         (SELECT count(*)::int FROM rb_avatar_face_capture_assets a WHERE a.reconstruction_id=r.id) AS capture_count
+       FROM rb_avatar_face_reconstructions r
+       WHERE r.id=$1 AND r.avatar_id=$2 AND r.identity_id=$3`,
+      [faceReconstructionStatusMatch[2], faceReconstructionStatusMatch[1], session.identityId],
+    );
+    const row = result.rows[0];
+    if (!row) return json(res, 404, { error: "face_reconstruction_not_found" });
+    return json(res, 200, { reconstruction: {
+      id: row.id, status: row.status, presentationStyle: row.presentation_style,
+      faceDetailProfile: row.face_detail_profile, failureCode: row.failure_code,
+      processingAttempts: row.processing_attempts, captureCount: row.capture_count,
+      createdAt: row.created_at, updatedAt: row.updated_at,
+      sourceDeleteAfter: row.source_delete_after, sourceDeletedAt: row.source_deleted_at,
+    }});
+  }
   const faceCaptureMatch = req.method === "POST" ? (req.url ?? "").match(/^\/v1\/avatars\/([0-9a-f-]{36})\/face-captures$/i) : null;
   if (faceCaptureMatch) {
     const auth = req.headers.authorization;
