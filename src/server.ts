@@ -28,6 +28,20 @@ const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
 const MAX_BODY_BYTES = 64 * 1024;
 
+type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> };
+const worldStreams = new Set<WorldStream>();
+async function broadcastWorldPresence(worldId: string): Promise<void> {
+  const streams = [...worldStreams].filter((stream) => stream.worldId === worldId && !stream.response.destroyed);
+  await Promise.all(streams.map(async (stream) => {
+    try {
+      const presence = await getWorldPresence(worldId, stream.identityId);
+      if (!stream.response.destroyed) stream.response.write(`event: presence\\ndata: ${JSON.stringify({ presence })}\\n\\n`);
+    } catch {
+      if (!stream.response.destroyed) stream.response.write("event: unavailable\\ndata: {}\\n\\n");
+    }
+  }));
+}
+
 function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
@@ -208,7 +222,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -224,6 +238,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
       if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
+      if(req.method==="GET"&&action==="events"){
+        const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
+        if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
+        let initial;
+        try{initial=await getWorldPresence(id,session.identityId);}catch{return json(res,404,{error:"world_not_available"});}
+        res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
+        res.write("retry: 3000\\n");
+        res.write(`event: presence\\ndata: ${JSON.stringify({presence:initial})}\\n\\n`);
+        const heartbeat=setInterval(()=>{if(!res.destroyed)res.write(": keep-alive\\n\\n");},20000);
+        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat};
+        worldStreams.add(stream);
+        req.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
+        return;
+      }
       if(req.method==="POST"&&action==="mobility-signal"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
         const valid=validateMobilitySensorObservation(body);
@@ -266,7 +294,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
         const valid=validateSpatialUpdate(body);
         if(!valid.valid)return json(res,400,{error:"spatial_update_invalid",details:valid.errors});
-        try{return json(res,200,{presence:await updateSpatialPresence(id,session.identityId,session.sessionId,valid.value)});}
+        try{const presence=await updateSpatialPresence(id,session.identityId,session.sessionId,valid.value);void broadcastWorldPresence(id);return json(res,200,{presence});}
         catch(error){const code=error instanceof Error?error.message:"spatial_update_rejected";
           return json(res,code==="spatial_version_conflict"?409:code==="physical_safety_block"?403:409,{error:code});}
       }
@@ -294,10 +322,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
         const x=body as Record<string,unknown>;
         if(typeof x.instanceId!=="string"||typeof x.avatarId!=="string")return json(res,400,{error:"invalid_request"});
-        try{return json(res,201,{membership:await enterWorld(id,session.identityId,x.instanceId,x.avatarId)});}catch{return json(res,409,{error:"world_entry_rejected"});}
+        try{const membership=await enterWorld(id,session.identityId,x.instanceId,x.avatarId);void broadcastWorldPresence(id);return json(res,201,{membership});}catch{return json(res,409,{error:"world_entry_rejected"});}
       }
       if(req.method==="POST"&&action==="leave"){
-        const left=await leaveWorld(id,session.identityId);return json(res,left?200:404,left?{left:true}:{error:"not_in_world"});
+        const left=await leaveWorld(id,session.identityId);if(left)void broadcastWorldPresence(id);return json(res,left?200:404,left?{left:true}:{error:"not_in_world"});
       }
     }
   }
