@@ -3,8 +3,8 @@ const fallback = document.getElementById("worldCanvas");
 if (canvas && fallback) {
   const gl = canvas.getContext("webgl", { antialias: true, alpha: false, powerPreference: "low-power" });
   if (gl) {
-    const vertex = "attribute vec3 aPosition;\\nattribute vec2 aUv;\\nvarying vec2 vUv;\nuniform mat4 uMvp;\nvoid main(){ vUv=aUv; gl_Position=uMvp*vec4(aPosition,1.0); }";
-    const fragment = "precision mediump float;\nuniform vec4 uColor;\nvoid main(){ gl_FragColor=uColor; }";
+    const vertex = "attribute vec3 aPosition;\nattribute vec2 aUv;\nvarying vec2 vUv;\nuniform mat4 uMvp;\nvoid main(){ vUv=aUv; gl_Position=uMvp*vec4(aPosition,1.0); }";
+    const fragment = "precision mediump float;\nuniform vec4 uColor;\nuniform sampler2D uTexture;\nuniform bool uUseTexture;\nvarying vec2 vUv;\nvoid main(){ gl_FragColor=uUseTexture?texture2D(uTexture,vUv)*uColor:uColor; }";
     function shader(type, source) {
       const s = gl.createShader(type);
       gl.shaderSource(s, source);
