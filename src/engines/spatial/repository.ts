@@ -35,7 +35,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  const l=lease.rows[0];if(!l||new Date(l.expires_at).getTime()<=Date.now()||l.control_mode!==input.mode)throw new Error("spatial_control_lease_required");
  if(Number(m.movement_sequence)!==input.expectedSequence)throw new Error("spatial_version_conflict");
  let x=Number(m.spatial_x),y=Number(m.spatial_y),z=Number(m.spatial_z),accuracy:number|null=null;
- let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number}>=[];
+ let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number;displacedPosition?:{x:number;y:number;z:number};displacedMovementSequence?:number}>=[];
  if(input.mode==="remote"){
   if(!input.position)throw new Error("position_required");
   x=input.position.x;y=input.position.y;z=input.position.z;
@@ -61,6 +61,8 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
     WHERE id=$1 AND membership_state='active' AND presence_mode='remote'
     RETURNING ${fields}`,[target.id,displacement.to.x,displacement.to.y]);
    if(!displaced.rows[0])continue;
+   const contact=bodyContacts.find(item=>item.otherMembershipId===target.id);
+   if(contact){contact.displacedPosition=displacement.to;contact.displacedMovementSequence=Number(displaced.rows[0].movement_sequence);}
    await db.query(
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.displaced',$4::jsonb)",
     [worldId,target.id,target.identity_id,JSON.stringify({cause:"body.contact",byMembershipId:m.id,distanceMeters:displacement.distance,from:displacement.from,to:displacement.to,sequence:Number(displaced.rows[0].movement_sequence)})],
