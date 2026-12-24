@@ -159,6 +159,44 @@ if (canvas && fallback) {
           cube(vp,foot.x,foot.y,foot.z,.23,.09,.34,color);
         }
       }
+
+      const remoteMotionTracks=new Map();
+      const REMOTE_INTERPOLATION_DELAY=.12;
+      function quaternionSlerp(a,b,t){
+        const av=[Number(a?.x)||0,Number(a?.y)||0,Number(a?.z)||0,Number(a?.w??1)];
+        const bv=[Number(b?.x)||0,Number(b?.y)||0,Number(b?.z)||0,Number(b?.w??1)];
+        let cosine=av.reduce((sum,v,i)=>sum+v*bv[i],0),target=bv;
+        if(cosine<0){cosine=-cosine;target=bv.map(v=>-v);}
+        if(cosine>.9995){const q=av.map((v,i)=>v+(target[i]-v)*t),length=Math.hypot(...q)||1;return {x:q[0]/length,y:q[1]/length,z:q[2]/length,w:q[3]/length};}
+        const angle=Math.acos(Math.max(-1,Math.min(1,cosine))),sin=Math.sin(angle)||1,left=Math.sin((1-t)*angle)/sin,right=Math.sin(t*angle)/sin;
+        const q=av.map((v,i)=>v*left+target[i]*right);return {x:q[0],y:q[1],z:q[2],w:q[3]};
+      }
+      function sampleRemoteAvatar(avatar,now){
+        const key=String(avatar.avatarId||avatar.id||"");
+        if(!key||!avatar.position)return avatar;
+        const rawSequence=avatar.movementSequence,sequence=Number.isSafeInteger(Number(rawSequence))&&rawSequence!==null?Number(rawSequence):null;
+        const position={x:Number(avatar.position.x)||0,y:Number(avatar.position.y)||0,z:Number(avatar.position.z)||0};
+        const rotation=avatar.rotation||{x:0,y:0,z:0,w:1};
+        const signature=[position.x,position.y,position.z,rotation.x||0,rotation.y||0,rotation.z||0,rotation.w??1,avatar.motionState||"stationary"].join("|");
+        let track=remoteMotionTracks.get(key);
+        if(!track){track={samples:[],sequence:null,signature:null,lastSeen:now};remoteMotionTracks.set(key,track);}
+        const newer=sequence!==null?(track.sequence===null||sequence>track.sequence):signature!==track.signature;
+        if(newer){
+          track.samples.push({time:now,position,rotation:{x:Number(rotation.x)||0,y:Number(rotation.y)||0,z:Number(rotation.z)||0,w:Number(rotation.w??1)},motionState:avatar.motionState||"stationary"});
+          if(track.samples.length>3)track.samples.shift();
+          if(sequence!==null)track.sequence=sequence;
+          track.signature=signature;
+        }
+        track.lastSeen=now;
+        const samples=track.samples;
+        if(samples.length<2)return {...avatar,position,rotation,motionState:avatar.motionState||"stationary"};
+        const renderTime=now-REMOTE_INTERPOLATION_DELAY;
+        let left=samples[0],right=samples[samples.length-1];
+        for(let i=1;i<samples.length;i++){if(samples[i].time>=renderTime){left=samples[i-1];right=samples[i];break;}}
+        if(renderTime<=left.time||right.time<=left.time)return {...avatar,position:left.position,rotation:left.rotation,motionState:left.motionState};
+        const alpha=Math.max(0,Math.min(1,(renderTime-left.time)/(right.time-left.time)));
+        return {...avatar,position:{x:left.position.x+(right.position.x-left.position.x)*alpha,y:left.position.y+(right.position.y-left.position.y)*alpha,z:left.position.z+(right.position.z-left.position.z)*alpha},rotation:quaternionSlerp(left.rotation,right.rotation,alpha),motionState:alpha<.5?left.motionState:right.motionState};
+      }
       let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null,loadedFaceNormalTexture=null,requestedNormalUrl=null,loadedFaceRoughnessTexture=null,requestedRoughnessUrl=null;
       async function loadApprovedFace(url){
         if(!url||url===requestedFaceUrl)return;
@@ -291,7 +329,8 @@ if (canvas && fallback) {
           for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){if((i+j)%2!==0)continue;const bx=px+i*13+6.5,bz=pz+j*13+6.5,hb=3+(Math.abs(i*7+j*11)%5)*1.5;cube(vp,bx,hb/2,bz,5,hb,5,C.building);cube(vp,bx,hb*.66,bz+2.53,2.8,.45,.08,C.glass)}
           const now=performance.now()/1000;
           if(gaitFootLocks.size>256){for(const [key,lock] of gaitFootLocks){if(now-lock.lastSeen>8)gaitFootLocks.delete(key);if(gaitFootLocks.size<=192)break;}}if(gaitControllers.size>256){for(const [key,gait] of gaitControllers){if(now-gait.lastSeen>8)gaitControllers.delete(key);if(gaitControllers.size<=192)break;}}
-          (state.nearby||[]).forEach((a,index)=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other,rotation=a.rotation||{y:0,w:1},nearYaw=2*Math.atan2(Number(rotation.y)||0,Number(rotation.w)||1);humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",nearYaw,false,{contactReaction:a.contactReaction||null},a.avatarId||a.id||("near-index:"+index))});
+          (state.nearby||[]).forEach((source,index)=>{const a=sampleRemoteAvatar(source,now);if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other,rotation=a.rotation||{y:0,w:1},nearYaw=2*Math.atan2(Number(rotation.y)||0,Number(rotation.w)||1);humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",nearYaw,false,{contactReaction:a.contactReaction||null},a.avatarId||a.id||("near-index:"+index))});
+           if(remoteMotionTracks.size>256){for(const [key,track] of remoteMotionTracks){if(now-track.lastSeen>12)remoteMotionTracks.delete(key);if(remoteMotionTracks.size<=192)break;}}
           const q=state.rotation||{x:0,y:0,z:0,w:1},yaw=2*Math.atan2(Number(q.y)||0,Number(q.w)||1);
           humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw,true,state,state.avatar?.id||state.avatarId||"self");
           cube(vp,px+Math.sin(yaw)*.58,1.05,pz-Math.cos(yaw)*.58,.22,.22,.22,C.head);
