@@ -95,11 +95,18 @@ if (canvas && fallback) {
             const ia=json.accessors?.[primitive.indices],ib=json.bufferViews?.[ia?.bufferView],types={5121:1,5123:2,5125:4},width=types[ia?.componentType];
             if(!ia||!ib||!width||ia.type!=="SCALAR"||ia.count<3||ia.count>1500000)throw new Error("face_mesh_indices_unsupported");
             const begin=(ib.byteOffset||0)+(ia.byteOffset||0),strideI=ib.byteStride||width;if(begin+(ia.count-1)*strideI+width>bin.byteLength)throw new Error("face_mesh_indices_bounds");
-            indices=new Uint32Array(ia.count);for(let i=0;i<ia.count;i++){const at=begin+i*strideI;indices[i]=width===1?dv.getUint8(at):width===2?dv.getUint16(at,true):dv.getUint32(at,true);if(indices[i]>=accessor.count)throw new Error("face_mesh_index_out_of_range");}
+            const maxIndex=width===1?255:width===2?65535:4294967295;
+            indices=width===1?new Uint8Array(ia.count):width===2?new Uint16Array(ia.count):new Uint32Array(ia.count);
+            for(let i=0;i<ia.count;i++){const at=begin+i*strideI,value=width===1?dv.getUint8(at):width===2?dv.getUint16(at,true):dv.getUint32(at,true);if(value>=accessor.count||value>maxIndex)throw new Error("face_mesh_index_out_of_range");indices[i]=value;}
           }
           const positionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,positions,gl.STATIC_DRAW);
-          let indexBuffer=null;if(indices){indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);}
-          loadedFaceMesh={positionBuffer,uvBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType:gl.UNSIGNED_INT,indexed:!!indices};
+          let indexBuffer=null,indexType=gl.UNSIGNED_SHORT;
+          if(indices){
+            indexType=indices instanceof Uint8Array?gl.UNSIGNED_BYTE:indices instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT;
+            if(indexType===gl.UNSIGNED_INT&&!gl.getExtension("OES_element_index_uint"))throw new Error("face_mesh_uint_indices_unsupported");
+            indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+          }
+          loadedFaceMesh={positionBuffer,uvBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType,indexed:!!indices};
         }catch(error){console.warn("REALITY BRIDGE: no se pudo cargar la malla facial aprobada; se conserva la cabeza provisional.",error);requestedFaceUrl=null;}
       }
 
@@ -123,7 +130,7 @@ if (canvas && fallback) {
         if(loadedFaceMesh.uvBuffer){gl.enableVertexAttribArray(uvLocation);gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.uvBuffer);gl.vertexAttribPointer(uvLocation,2,gl.FLOAT,false,0,0);}else{gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);}
         if(loadedFaceMesh.indexed)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,loadedFaceMesh.indexBuffer);
         gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,1.66,z,1,1,1)));gl.uniform4fv(colorLocation,[.86,.72,.65,1]);
-        if(loadedFaceMesh.indexed){const uintExt=gl.getExtension("OES_element_index_uint");if(loadedFaceMesh.indexType===gl.UNSIGNED_INT&&!uintExt)throw new Error("face_mesh_uint_indices_unsupported");gl.drawElements(gl.TRIANGLES,loadedFaceMesh.count,loadedFaceMesh.indexType,0);}else gl.drawArrays(gl.TRIANGLES,0,loadedFaceMesh.count);
+        if(loadedFaceMesh.indexed){gl.drawElements(gl.TRIANGLES,loadedFaceMesh.count,loadedFaceMesh.indexType,0);}else gl.drawArrays(gl.TRIANGLES,0,loadedFaceMesh.count);
         gl.uniform1i(useTextureLocation,0);gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);return true;
       }
       function render(){
