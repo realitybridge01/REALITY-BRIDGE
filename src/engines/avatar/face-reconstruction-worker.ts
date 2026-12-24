@@ -2,6 +2,7 @@ import { getDatabasePool } from "../../system/database.js";
 import { SupabasePrivateFaceObjectStorage } from "./private-face-storage.js";
 import type { FacePresentationStyle } from "./face-reconstruction-types.js";
 import { validateFaceProviderResult } from "./face-profile-validation.js";
+import { verifyFaceAssetBytes } from "./face-asset-verification.js";
 
 type ClaimedJob = {
   id: string;
@@ -128,6 +129,10 @@ async function processJob(job: ClaimedJob): Promise<void> {
     }
     const raw: unknown = await readLimitedJson(response, 2 * 1024 * 1024);
     const result = validateFaceProviderResult(raw, job.presentation_style, job.id);
+    await Promise.all(Object.values(result.assets).map(async (asset) => {
+      const bytes = await storage.getPrivate(asset.storageKey, asset.bytes);
+      verifyFaceAssetBytes(asset, bytes);
+    }));
     const saved = await getDatabasePool().query(
       `UPDATE rb_avatar_face_reconstructions
        SET status='review_required',face_detail_profile=$2::jsonb,
