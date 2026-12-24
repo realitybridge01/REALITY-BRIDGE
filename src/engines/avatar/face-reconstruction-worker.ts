@@ -30,6 +30,32 @@ function providerConfig(): { endpoint: string; apiKey: string } {
   return { endpoint: parsed.toString().replace(/\/$/, ""), apiKey };
 }
 
+async function readLimitedJson(response: Response, maxBytes: number): Promise<unknown> {
+  if (!response.body) throw new Error("face_provider_response_empty");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("face_provider_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder().decode(bytes)) as unknown; }
+  catch { throw new Error("face_provider_response_invalid_json"); }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -132,12 +158,7 @@ async function processJob(job: ClaimedJob): Promise<void> {
       await response.body?.cancel();
       throw new Error(response.status >= 500 ? "face_provider_unavailable" : "face_provider_rejected_job");
     }
-    const declaredLength = Number(response.headers.get("content-length") ?? "0");
-    if (declaredLength > 2 * 1024 * 1024) {
-      await response.body?.cancel();
-      throw new Error("face_provider_response_too_large");
-    }
-    const raw: unknown = await response.json();
+    const raw: unknown = await readLimitedJson(response, 2 * 1024 * 1024);
     const result = validateProviderResult(raw, job.presentation_style);
     const saved = await getDatabasePool().query(
       `UPDATE rb_avatar_face_reconstructions
