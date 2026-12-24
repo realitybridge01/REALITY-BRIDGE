@@ -37,6 +37,8 @@ Profile updates use optimistic concurrency through expectedVersion. The previous
 
 ## Face reconstruction worker
 
+Owner-scoped status endpoint: `GET /v1/avatars/:avatarId/face-reconstructions/:reconstructionId`. It returns the processing status and the face profile only after it reaches the review stage; it never returns private source keys or signed source URLs. The owner must review the profile before any avatar asset is published.
+
 Migration 025 adds durable processing attempts, a five-minute lease, retry scheduling, an error code and a validated face profile column. The worker claims one due job at a time with `FOR UPDATE SKIP LOCKED`, so multiple worker processes do not intentionally claim the same queued row. Expired processing leases can be reclaimed. Failed attempts are retried with backoff and the job becomes failed after three attempts.
 
 Run the separate process with `FACE_RECONSTRUCTION_WORKER_AUTOSTART=true npm run worker:face-reconstruction` after compiling. Configure `FACE_RECONSTRUCTION_PROVIDER_URL` (HTTPS only) and `FACE_RECONSTRUCTION_PROVIDER_KEY`, in addition to the private Supabase Storage settings. The worker generates five-minute signed read URLs and sends job metadata plus capture view, expression, MIME type, SHA-256 and byte count to `POST {provider-url}/v1/reconstruct`. The provider must return JSON with `profile` and `assets`; the profile must match schema version 1, the requested presentation style, include eyes/skin/geometry, valid iris/skin hex colors, mark coordinates/confidence in [0,1], and set `reviewRequired=true`. A valid result is saved as `review_required`, never auto-published.
