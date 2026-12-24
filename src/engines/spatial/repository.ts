@@ -87,7 +87,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    await db.query(
 
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
-    [worldId,m.id,identityId,JSON.stringify({otherMembershipId:contact.otherMembershipId,kind:contact.kind,normal:contact.normal,penetrationMeters:contact.penetration,position:{x,y,z}})],
+    [worldId,m.id,identityId,JSON.stringify({otherMembershipId:contact.otherMembershipId,kind:contact.kind,normal:contact.normal,penetrationMeters:contact.penetration,position:{x,y,z},balance:contact.balance,bodyState:contact.bodyState,impulse:contact.impulse})],
    );
   }
  }else if(input.mode==="physical"){
