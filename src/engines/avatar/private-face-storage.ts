@@ -54,6 +54,30 @@ export class SupabasePrivateFaceObjectStorage implements PrivateFaceObjectStorag
     }
   }
 
+  async createSignedReadUrl(key: string, expiresInSeconds = 300): Promise<string> {
+    if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 60 || expiresInSeconds > 600) {
+      throw new Error("private_face_signed_url_ttl_invalid");
+    }
+    const { url, serviceKey, bucket } = config();
+    await this.assertPrivateBucket(url, serviceKey, bucket);
+    const response = await fetch(`${url}/storage/v1/object/sign/${encodeURIComponent(bucket)}/${key.split("/").map(encodeURIComponent).join("/")}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "content-type": "application/json" },
+      body: JSON.stringify({ expiresIn: expiresInSeconds }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error("private_face_signed_url_failed");
+    }
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object" || typeof (payload as Record<string, unknown>).signedURL !== "string") {
+      throw new Error("private_face_signed_url_invalid_response");
+    }
+    const signed = (payload as { signedURL: string }).signedURL;
+    return signed.startsWith("http") ? signed : `${url}/storage/v1${signed.startsWith("/") ? "" : "/"}${signed}`;
+  }
+
   async deletePrivate(key: string): Promise<void> {
     const { url, serviceKey, bucket } = config();
     const response = await fetch(objectUrl(url, bucket, key), {
