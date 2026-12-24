@@ -43,7 +43,7 @@ Migration 019 creates rb_wallets, rb_wallet_transactions, rb_wallet_ledger_entri
 Conversion is disabled by default pending regulatory and commercial approval. The database only permits the JaXReal-to-JaXcoin direction.
 
 ## Integration status
-This phase adds schema and pure domain policy only. It does not yet expose wallet endpoints, create wallet balances automatically, connect a payment provider, calculate JaXReal USD valuation, or execute settlement/refund workflows. These require transactional repository methods and verified provider webhooks before wallets can hold purchased value.
+This phase adds the database schema, pure domain policy, wallet read repository and transactional peer-transfer repository. The transfer repository locks both identities and wallets, atomically reserves combined monthly USD usage, writes paired ledger entries, and appends an audit event. It is not yet exposed through HTTP. The API does not create purchased balances, connect a payment provider, calculate JaXReal USD valuation, or execute settlement/refund workflows. Those require verified provider webhooks and an approved authoritative valuation source before wallets can hold purchased value.
 
 ## Regulatory boundary
 The legal classification of purchase, custody, transfer, conversion, refund and merchant-settlement flows must be reviewed for each launch jurisdiction with qualified counsel and the selected regulated payment provider. Product limits do not replace statutory controls.
