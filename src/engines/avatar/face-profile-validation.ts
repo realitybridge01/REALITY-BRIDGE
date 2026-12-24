@@ -47,7 +47,7 @@ function validateMarks(value: unknown, field: string): void {
 function validateProfile(profile: Record<string, unknown>, style: FacePresentationStyle): void {
   if (profile.schemaVersion !== 1 || profile.reviewRequired !== true || profile.presentationStyle !== style ||
       !record(profile.geometry) || !record(profile.eyes) || !record(profile.skin) ||
-      !record(profile.hair) || !record(profile.smile) ||
+      (profile.hair !== undefined && !record(profile.hair)) || (profile.smile !== undefined && !record(profile.smile)) ||
       !Array.isArray(profile.captureViews) || !Array.isArray(profile.captureExpressions) ||
       profile.captureViews.length < 3 || profile.captureViews.some(v => typeof v !== "string" || !VIEWS.has(v)) ||
       profile.captureExpressions.length < 1 || profile.captureExpressions.some(v => typeof v !== "string" || !EXPRESSIONS.has(v))) {
