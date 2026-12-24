@@ -47,7 +47,7 @@ if (canvas && fallback) {
         const swing=moving?Math.sin(phase)*.24:0;
         const bob=moving?Math.abs(Math.cos(phase))*.055:0;
         const sway=moving?Math.sin(phase)*.045:0;
-        const reaction=isOwn?state?.contactReaction:null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
+        const reaction=state?.contactReaction||null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
         const recoil=age<720?Math.exp(-age/205)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
         const nx=Number(reaction?.normal?.x)||0,nz=Number(reaction?.normal?.y)||0;
         const rx=recoil*nx*.19,rz=recoil*nz*.19;
@@ -190,7 +190,7 @@ if (canvas && fallback) {
           for(let k=-8;k<=8;k++){cube(vp,px+k*5,-.025,pz,.035,.025,90,C.line);cube(vp,px,-.024,pz+k*5,90,.025,.035,C.line)}
           for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){if((i+j)%2!==0)continue;const bx=px+i*13+6.5,bz=pz+j*13+6.5,hb=3+(Math.abs(i*7+j*11)%5)*1.5;cube(vp,bx,hb/2,bz,5,hb,5,C.building);cube(vp,bx,hb*.66,bz+2.53,2.8,.45,.08,C.glass)}
           const now=performance.now()/1000;
-          (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary")});
+          (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",0,false,{contactReaction:a.contactReaction||null})});
           const q=state.rotation||{x:0,y:0,z:0,w:1},yaw=2*Math.atan2(Number(q.y)||0,Number(q.w)||1);
           humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw,true,state);
           cube(vp,px+Math.sin(yaw)*.58,1.05,pz-Math.cos(yaw)*.58,.22,.22,.22,C.head);
