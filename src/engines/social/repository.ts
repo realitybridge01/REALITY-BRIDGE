@@ -73,6 +73,8 @@ export async function createSocialGroup(ownerId:string,input:{name:string;descri
  const q=await db.query(`INSERT INTO rb_social_groups(owner_identity_id,group_name,description,visibility) VALUES($1,$2,$3,$4) RETURNING *`,
  [ownerId,input.name,input.description,input.visibility]);
  const group=q.rows[0];await db.query("INSERT INTO rb_social_group_members(group_id,identity_id,member_role) VALUES($1,$2,'owner')",[group.id,ownerId]);
+ const conversation=await db.query("INSERT INTO rb_social_conversations(conversation_kind,group_id,created_by_identity_id) VALUES('group',$1,$2) RETURNING id",[group.id,ownerId]);
+ await db.query("INSERT INTO rb_social_conversation_members(conversation_id,identity_id) VALUES($1,$2)",[conversation.rows[0].id,ownerId]);
  await appendAuditEventInTransaction(db,{actorIdentityId:ownerId,subjectIdentityId:ownerId,eventType:"social.group.created",outcome:"success",source:"social-engine",metadata:{groupId:group.id}});
  await db.query("COMMIT");return group;
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}
@@ -92,6 +94,10 @@ export async function joinSocialGroup(identityId:string,groupId:string){
  await db.query(`INSERT INTO rb_social_group_members(group_id,identity_id,member_role,left_at)
  VALUES($1,$2,'member',NULL) ON CONFLICT(group_id,identity_id) DO UPDATE SET left_at=NULL,joined_at=now()
  WHERE rb_social_group_members.left_at IS NOT NULL`,[groupId,identityId]);
+ await db.query(`INSERT INTO rb_social_conversation_members(conversation_id,identity_id)
+ SELECT id,$2 FROM rb_social_conversations WHERE group_id=$1 AND archived_at IS NULL
+ ON CONFLICT(conversation_id,identity_id) DO UPDATE SET left_at=NULL,joined_at=now()
+ WHERE rb_social_conversation_members.left_at IS NOT NULL`,[groupId,identityId]);
  await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"social.group.joined",outcome:"success",source:"social-engine",metadata:{groupId}});
  await db.query("COMMIT");return true;
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}
@@ -101,6 +107,9 @@ export async function leaveSocialGroup(identityId:string,groupId:string){
  const q=await db.query(`UPDATE rb_social_group_members SET left_at=now() WHERE group_id=$1 AND identity_id=$2
  AND left_at IS NULL AND member_role<>'owner' RETURNING group_id`,[groupId,identityId]);
  if(!q.rows[0])throw new Error("group_membership_not_found_or_owner");
+ await db.query(`UPDATE rb_social_conversation_members cm SET left_at=now()
+ FROM rb_social_conversations c WHERE c.id=cm.conversation_id AND c.group_id=$1
+ AND cm.identity_id=$2 AND cm.left_at IS NULL`,[groupId,identityId]);
  await db.query("COMMIT");return true;
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}
 }
