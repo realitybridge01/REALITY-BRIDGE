@@ -53,7 +53,7 @@ if (canvas && fallback) {
       function bone(vp,a,b,width,depth,color){
         const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,length=Math.hypot(dx,dy,dz);
         if(length<.001)return;
-        const angle=Math.atan2(-dx,Math.max(.001,dy));
+        const angle=Math.atan2(-dx,dy);
         cubeTilt(vp,(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,width,length,depth,color,angle);
       }
       function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null){
