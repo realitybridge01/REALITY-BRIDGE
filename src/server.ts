@@ -303,6 +303,22 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         try{return json(res,200,{control:await claimSpatialControl(id,session.identityId,session.sessionId,mode)});}
         catch(error){return json(res,409,{error:error instanceof Error?error.message:"spatial_control_rejected"});}
       }
+      if(req.method==="POST"&&action==="emote"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+        const input=body as Record<string,unknown>;
+        if(typeof input.targetAvatarId!=="string"||!/^([0-9a-f-]{36})$/i.test(input.targetAvatarId)||
+           !["wave","greet","dance","cheer"].includes(String(input.action)))return json(res,400,{error:"emote_invalid"});
+        try{
+          const interaction=await createWorldEmote(id,session.identityId,input.targetAvatarId,input.action as WorldEmote);
+          void broadcastWorldEmote(id,interaction);
+          return json(res,201,{interaction});
+        }catch(error){
+          const code=error instanceof Error?error.message:"emote_rejected";
+          const status=code==="target_avatar_not_available"?404:code==="target_out_of_interaction_range"?422:code==="active_avatar_membership_required"||code==="virtual_presence_required"?403:409;
+          return json(res,status,{error:code});
+        }
+      }
       if(req.method==="POST"&&action==="move"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
         const valid=validateSpatialUpdate(body);
