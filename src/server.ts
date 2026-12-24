@@ -45,6 +45,33 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   }));
 }
 
+type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number };
+async function broadcastWorldContacts(worldId: string, actorIdentityId: string, contacts: WorldBodyContact[]): Promise<void> {
+  if (!contacts.length) return;
+  const ids = [...new Set(contacts.map(contact => contact.otherMembershipId))];
+  const result = await getDatabasePool().query<{ identity_id: string }>(
+    `SELECT DISTINCT other.identity_id
+     FROM rb_world_memberships actor
+     JOIN rb_world_memberships other
+       ON other.world_id=actor.world_id AND other.instance_id=actor.instance_id
+      AND other.membership_state='active'
+     WHERE actor.world_id=$1 AND actor.identity_id=$2
+       AND actor.membership_state='active' AND other.id=ANY($3::uuid[])`,
+    [worldId, actorIdentityId, ids],
+  );
+  const recipients = new Set([actorIdentityId, ...result.rows.map(row => row.identity_id)]);
+  const streams = [...worldStreams].filter(stream => stream.worldId===worldId && recipients.has(stream.identityId) && !stream.response.destroyed);
+  await Promise.all(streams.map(async stream => {
+    const isActor = stream.identityId===actorIdentityId;
+    const visibleContacts = contacts.filter(contact => isActor || result.rows.some(row => row.identity_id===stream.identityId && ids.includes(contact.otherMembershipId)));
+    for (const contact of visibleContacts) {
+      const payload = { kind: contact.kind, normal: isActor ? contact.normal : {x:-contact.normal.x,y:-contact.normal.y},
+        impact: Math.max(0,Math.min(1,contact.penetration/0.38)), occurredAt: new Date().toISOString() };
+      if (!stream.response.destroyed) stream.response.write(`event: contact\ndata: ${JSON.stringify(payload)}\n\n`);
+    }
+  }));
+}
+
 
 
 const MAX_FACE_CAPTURE_BODY_BYTES = 52 * 1024 * 1024;
@@ -341,7 +368,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
         const valid=validateSpatialUpdate(body);
         if(!valid.valid)return json(res,400,{error:"spatial_update_invalid",details:valid.errors});
-        try{const presence=await updateSpatialPresence(id,session.identityId,session.sessionId,valid.value);void broadcastWorldPresence(id);return json(res,200,{presence});}
+        try{const presence=await updateSpatialPresence(id,session.identityId,session.sessionId,valid.value);void broadcastWorldPresence(id);void broadcastWorldContacts(id,session.identityId,(presence.contacts||[]) as WorldBodyContact[]);return json(res,200,{presence});}
         catch(error){const code=error instanceof Error?error.message:"spatial_update_rejected";
           return json(res,code==="spatial_version_conflict"?409:code==="physical_safety_block"?403:409,{error:code});}
       }
