@@ -47,3 +47,15 @@ Migration 014 adds normalized position/orientation fields, mode, motion metadata
 
 ## Explicit non-goals of this slice
 No map provider, GPS SDK, AR renderer, navigation, WebSocket fan-out, indoor positioning, authoritative road network, anti-spoofing attestation or emergency-response service is included. No runtime migration, build, integration test or field safety validation is claimed by this commit. Before public use, integrate trusted geospatial datasets, client sensor permissions, realtime transport, server-side risk policy, privacy controls and independent field testing.
+
+## RB-04.2 — Geospatial projection and operator geofences
+
+The geospatial adapter projects WGS84 latitude/longitude to a bounded local tangent-plane approximation in meters, with antimeridian-safe longitude deltas and mean-latitude scaling. This is appropriate only for a bounded city pilot; it is not a global navigation or surveying coordinate reference system.
+
+Safety-zone polygons are stored in the same local-meter coordinate frame as the world origin. The current implementation accepts one closed Polygon ring (no holes or MultiPolygon yet), validates finite bounded vertices, minimum ring size and nonzero area, and blocks physical-mode movement when the projected point lies inside or on a restricted polygon. Caution zones are catalogued for future client warnings but do not currently block movement.
+
+Authenticated API:
+- `GET /v1/worlds/:id/safety-zones` lists zones for a public world or its owner.
+- `POST /v1/worlds/:id/safety-zones` creates a zone; only the world owner may create one. Body: `{"zoneKey":"school-campus","safetyLevel":"restricted","geometry":{"type":"Polygon","coordinates":[[[0,0],[0,100],[100,100],[100,0],[0,0]]]}}`.
+
+The geofence engine is a defensive layer, not a guarantee of safety or a substitute for authoritative road, rail, water, private-property and emergency-service datasets. Public launch requires operator-reviewed data provenance, update cadence, test coverage for polygon boundaries and field validation.
