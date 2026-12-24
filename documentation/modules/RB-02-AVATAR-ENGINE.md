@@ -46,6 +46,30 @@ Target pipeline: (1) user selects a humanoid avatar and uploads a clear front-fa
 
 Accuracy is a target, not a guarantee: pose, lighting, occlusion, image quality and provider capability affect likeness. The user must be able to correct or reject the preview. The provider, private storage, upload route, scanning, queue worker, mesh fitting and preview/approval UI are not yet integrated. No face reconstruction is claimed to be operational.
 
+## High-fidelity digital likeness target
+The target is a recognizable, riggable digital double, not a generic face filter. Preserve individual geometry and asymmetry, including forehead, cheekbones, jaw, chin, nose, lips, eyelids, eye spacing, brows, hairline and ear shape where captured. Preserve iris color and pattern, skin tone and undertone, pore detail, fine lines, freckles, moles, scars, birthmarks and other visible marks at their measured positions and relative scale. Do not invent marks to fill missing evidence.
+
+### Capture protocol
+A single selfie is insufficient to reconstruct hidden side geometry and can distort proportions. The production capture experience should guide the user through a frontal image, left and right three-quarter views, and left and right profiles, with consistent diffuse lighting, neutral expression, no beauty filters, no sunglasses and minimal occlusion. Where supported, a short guided head-turn video can provide additional multi-view evidence. The user can manually add or correct small marks and details that the capture cannot resolve. Do not infer hidden anatomy or exact color from unreliable lighting.
+
+### Reconstruction architecture
+- Landmark and segmentation stage: face landmarks, facial region segmentation, hair/skin/eye masks and per-view quality scoring.
+- Geometry stage: multi-view fitting to a parametric, topology-stable head mesh with identity-specific proportions, asymmetry and facial blendshapes. The head must remain animatable and compatible with the avatar rig.
+- Appearance stage: physically based skin/eye/hair materials, high-resolution albedo and normal/displacement detail, micro-roughness and localized mark layers. Freckles, moles, scars and birthmarks are represented as editable localized texture/geometry details, not generic overlays.
+- Eye stage: separate left/right eye geometry and iris textures, preserving the user's visible iris color and eye shape.
+- Hair stage: hairline and color first; strand/groom representation can be added when the target device can render it, with a lower-cost card/mesh fallback.
+- Runtime stage: LODs and texture budgets for mobile, desktop and XR; identical approved identity features across render tiers.
+- Validation stage: owner-only turntable preview, lighting-neutral comparison views, detail editor and explicit approve/reject controls. No generated face is published to a shared world before approval.
+
+### Technology selection policy
+Use a replaceable provider adapter and benchmark candidate reconstruction models on the same consented capture set. Evaluate identity likeness, geometric fidelity, preservation of small marks, animation/rig compatibility, texture quality, latency, per-avatar cost, data residency, deletion guarantees and commercial licensing. Prefer a riggable parametric mesh plus PBR textures as the canonical avatar asset. Neural radiance fields or 3D Gaussian splats may be useful as capture references or visual previews, but must not be the sole canonical representation because the avatar needs a controllable skeleton, facial expressions, collision and real-time LODs. Do not hard-code a vendor before comparative evaluation.
+
+### Detail confidence and correction
+Every reconstructed attribute should retain provenance and a confidence score. Low-confidence details are flagged for owner correction instead of being silently fabricated. The owner can adjust eye color, skin tone, marks, hairline and facial proportions in a private editor. Capture-derived appearance is not a biometric identity verification system and must never be used to authenticate the account holder.
+
+### Device tiers
+Generate a high-quality master head asset and device-specific optimized derivatives. Desktop/high-end XR may use dense geometry, high-resolution textures and strand hair; mobile uses baked detail, optimized topology, texture atlases and lower LODs. Optimization must preserve recognizable marks and eye color rather than deleting identity-defining features.
+
 ## Face reconstruction contracts and status
 - Migration 022 defines private job metadata and lifecycle; it does not store image bytes or invoke an AI provider.
 - Types are defined in src/engines/avatar/face-reconstruction-types.ts.
