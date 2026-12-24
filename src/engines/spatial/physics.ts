@@ -5,6 +5,8 @@ export interface BodyContact {
   kind: "shoulder_brush" | "body_collision";
   normal: { x: number; y: number };
   penetration: number;
+  displacedPosition?: BodyPosition;
+  displacedMovementSequence?: number;
 }
 export interface BodyDisplacement { otherMembershipId: string; from: BodyPosition; to: BodyPosition; distance: number }
 export interface CollisionResolution {
