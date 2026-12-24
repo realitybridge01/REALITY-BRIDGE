@@ -15,6 +15,8 @@ import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
+import { validateMobilitySensorObservation } from "./engines/spatial/mobility-sensor.js";
+import { recordMobilitySensorObservation } from "./engines/spatial/mobility-sensor-repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { livenessPayload } from "./system/health.js";
 
@@ -169,11 +171,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
       try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
     }
-    const match=worldPath.match(/^\\/v1\\/worlds\\/([0-9a-f-]{36})(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones))?$/i);
+    const match=worldPath.match(/^\\/v1\\/worlds\\/([0-9a-f-]{36})(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i);
     if(match){
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
       if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
+      if(req.method==="POST"&&action==="mobility-signal"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        const valid=validateMobilitySensorObservation(body);
+        if(!valid.valid)return json(res,400,{error:"mobility_signal_invalid",details:valid.errors});
+        try{return json(res,202,{observation:await recordMobilitySensorObservation({worldId:id,identityId:session.identityId,sessionId:session.sessionId,observation:valid.value})});}
+        catch(error){const code=error instanceof Error?error.message:"mobility_signal_rejected";return json(res,code==="active_physical_membership_required"?409:400,{error:code});}
+      }
       if(req.method==="GET"&&action==="safety-status"){
         try{return json(res,200,{safety:await getMobilitySafetyStatus(id,session.identityId)});}
         catch(error){const code=error instanceof Error?error.message:"mobility_safety_unavailable";return json(res,code==="active_world_membership_required"?404:400,{error:code});}
