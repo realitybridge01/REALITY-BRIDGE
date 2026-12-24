@@ -440,7 +440,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   const faceAssetsMatch = req.method === "GET"
-    ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/assets$/i) : null;
+    ? (req.url ?? "").match(/^\/v1\/avatars\/([0-9a-f-]{36})\/face-reconstructions\/([0-9a-f-]{36})\/assets$/i) : null;
   if (faceAssetsMatch) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
@@ -472,7 +472,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   const facePreviewMatch = req.method === "GET"
-    ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/preview$/i) : null;
+    ? (req.url ?? "").match(/^\/v1\/avatars\/([0-9a-f-]{36})\/face-reconstructions\/([0-9a-f-]{36})\/preview$/i) : null;
   if (facePreviewMatch) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
@@ -494,7 +494,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   const faceApprovalMatch = req.method === "POST"
-    ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-reconstructions\\/([0-9a-f-]{36})\\/approve$/i) : null;
+    ? (req.url ?? "").match(/^\/v1\/avatars\/([0-9a-f-]{36})\/face-reconstructions\/([0-9a-f-]{36})\/approve$/i) : null;
   if (faceApprovalMatch) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
