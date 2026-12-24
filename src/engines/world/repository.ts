@@ -84,7 +84,7 @@ export async function leaveWorld(worldId:string,identityId:string){
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
 export async function getWorldPresence(worldId:string,identityId:string){
  const q=await getDatabasePool().query(`SELECT m.avatar_id,a.display_name AS avatar_name,m.instance_id,
- CASE WHEN m.presence_mode='physical' THEN 'live' ELSE 'virtual' END AS presence_label,
+ CASE WHEN m.presence_mode='physical' THEN 'physical_unverified' ELSE 'virtual' END AS presence_label,
  CASE WHEN m.presence_mode='remote' THEN jsonb_build_object(
  'x',round(m.spatial_x::numeric/2)*2,'y',round(m.spatial_y::numeric/2)*2,'z',round(m.spatial_z::numeric/2)*2
  ) ELSE NULL END AS position,
