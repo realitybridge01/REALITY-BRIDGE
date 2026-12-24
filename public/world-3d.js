@@ -48,14 +48,57 @@ if (canvas && fallback) {
         const bob=moving?Math.abs(Math.cos(phase))*.055:0;
         const sway=moving?Math.sin(phase)*.045:0;
         cube(vp,x,.86+bob,z,.52,1.02,.30,color);
-        cube(vp,x,1.66+bob,z,.42,.42,.42,headColor);
+        if(!(x===Number(window.rbWorldState?.position?.x||0)&&z===Number(window.rbWorldState?.position?.y||0)&&drawFaceHead(vp,x, z)))cube(vp,x,1.66+bob,z,.42,.42,.42,headColor);
         cube(vp,x-.34,.94+bob,z+sway,.18,.78,.20,color);
         cube(vp,x+.34,.94+bob,z-sway,.18,.78,.20,color);
         cube(vp,x-.16,.30+bob,z+swing,.19,.58,.22,color);
         cube(vp,x+.16,.30+bob,z-swing,.19,.58,.22,color);
       }
+      let loadedFaceMesh=null,requestedFaceUrl=null;
+      async function loadApprovedFace(url){
+        if(!url||url===requestedFaceUrl)return;
+        requestedFaceUrl=url;loadedFaceMesh=null;
+        try{
+          const response=await fetch(url,{credentials:"omit",cache:"no-store"});
+          if(!response.ok)throw new Error("face_mesh_download_failed");
+          const bytes=await response.arrayBuffer(),view=new DataView(bytes);
+          if(bytes.byteLength<20||view.getUint32(0,true)!==0x46546c67||view.getUint32(4,true)!==2||view.getUint32(8,true)!==bytes.byteLength)throw new Error("face_mesh_glb_invalid");
+          let offset=12,json=null,bin=null;
+          while(offset+8<=bytes.byteLength){const size=view.getUint32(offset,true),type=view.getUint32(offset+4,true);offset+=8;if(size>bytes.byteLength-offset)throw new Error("face_mesh_chunk_invalid");if(type===0x4e4f534a)json=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,offset,size)).replace(/\\s+$/,""));if(type===0x004e4942)bin=new Uint8Array(bytes,offset,size);offset+=size;}
+          if(!json||!bin||json.asset?.version!=="2.0"||!Array.isArray(json.meshes))throw new Error("face_mesh_content_invalid");
+          let primitive=null;
+          for(const mesh of json.meshes){primitive=mesh.primitives?.find(p=>p.mode===undefined||p.mode===4);if(primitive)break;}
+          if(!primitive||primitive.attributes?.POSITION===undefined)throw new Error("face_mesh_position_missing");
+          const accessor=json.accessors?.[primitive.attributes.POSITION],bv=json.bufferViews?.[accessor?.bufferView];
+          if(!accessor||!bv||accessor.componentType!==5126||accessor.type!=="VEC3"||!Number.isInteger(accessor.count)||accessor.count<3||accessor.count>500000)throw new Error("face_mesh_position_unsupported");
+          const stride=bv.byteStride||12,start=(bv.byteOffset||0)+(accessor.byteOffset||0),positions=new Float32Array(accessor.count*3),dv=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+          if(start+(accessor.count-1)*stride+12>bin.byteLength)throw new Error("face_mesh_position_bounds");
+          let min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+          for(let i=0;i<accessor.count;i++)for(let axis=0;axis<3;axis++){const value=dv.getFloat32(start+i*stride+axis*4,true);if(!Number.isFinite(value))throw new Error("face_mesh_nonfinite_position");positions[i*3+axis]=value;min[axis]=Math.min(min[axis],value);max[axis]=Math.max(max[axis],value);}
+          const center=min.map((v,i)=>(v+max[i])/2),height=max[1]-min[1];if(height<0.001||height>10000)throw new Error("face_mesh_bounds_invalid");
+          const scale=.42/height;for(let i=0;i<positions.length;i+=3){positions[i]=(positions[i]-center[0])*scale;positions[i+1]=(positions[i+1]-center[1])*scale;positions[i+2]=(positions[i+2]-center[2])*scale;}
+          let indices=null;
+          if(primitive.indices!==undefined){
+            const ia=json.accessors?.[primitive.indices],ib=json.bufferViews?.[ia?.bufferView],types={5121:1,5123:2,5125:4},width=types[ia?.componentType];
+            if(!ia||!ib||!width||ia.type!=="SCALAR"||ia.count<3||ia.count>1500000)throw new Error("face_mesh_indices_unsupported");
+            const begin=(ib.byteOffset||0)+(ia.byteOffset||0),strideI=ib.byteStride||width;if(begin+(ia.count-1)*strideI+width>bin.byteLength)throw new Error("face_mesh_indices_bounds");
+            indices=new Uint32Array(ia.count);for(let i=0;i<ia.count;i++){const at=begin+i*strideI;indices[i]=width===1?dv.getUint8(at):width===2?dv.getUint16(at,true):dv.getUint32(at,true);if(indices[i]>=accessor.count)throw new Error("face_mesh_index_out_of_range");}
+          }
+          const positionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,positions,gl.STATIC_DRAW);
+          let indexBuffer=null;if(indices){indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);}
+          loadedFaceMesh={positionBuffer,indexBuffer,count:indices?indices.length:accessor.count, indexed:!!indices};
+        }catch(error){console.warn("REALITY BRIDGE: no se pudo cargar la malla facial aprobada; se conserva la cabeza provisional.",error);requestedFaceUrl=null;}
+      }
+      function drawFaceHead(vp,x,z){
+        if(!loadedFaceMesh)return false;
+        gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.positionBuffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+        if(loadedFaceMesh.indexed)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,loadedFaceMesh.indexBuffer);
+        gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,1.66,z,.42,.42,.42)));gl.uniform4fv(colorLocation,[.86,.72,.65,1]);
+        if(loadedFaceMesh.indexed)gl.drawElements(gl.TRIANGLES,loadedFaceMesh.count,gl.UNSIGNED_INT,0);else gl.drawArrays(gl.TRIANGLES,0,loadedFaceMesh.count);
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);return true;
+      }
       function render(){
-        const state=window.rbWorldState,w=canvas.clientWidth||640,h=canvas.clientHeight||360,dpr=Math.min(window.devicePixelRatio||1,1.75);
+        const state=window.rbWorldState,w=canvas.clientWidth||640,h=canvas.clientHeight||360,dpr=Math.min(window.devicePixelRatio||1,1.75);if(state?.faceAssets?.headMesh?.url)void loadApprovedFace(state.faceAssets.headMesh.url);
         if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
         gl.viewport(0,0,canvas.width,canvas.height);gl.enable(gl.DEPTH_TEST);gl.clearColor(.025,.055,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         if(state?.active){
