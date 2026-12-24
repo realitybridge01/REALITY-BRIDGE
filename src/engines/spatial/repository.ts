@@ -42,8 +42,8 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
-  const bodies=await db.query<{id:string;spatial_x:number;spatial_y:number;spatial_z:number}>(
-   `SELECT id,spatial_x,spatial_y,spatial_z FROM rb_world_memberships
+  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number}>(
+   `SELECT id,identity_id,spatial_x,spatial_y,spatial_z FROM rb_world_memberships
     WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND presence_mode='remote' AND id<>$3
     ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
   const resolved=resolveBodyCollisions(
@@ -53,6 +53,20 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    m.id,
   );
   x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;bodyContacts=resolved.contacts;
+  for(const displacement of resolved.displacements){
+   const target=bodies.rows.find(body=>body.id===displacement.otherMembershipId);
+   if(!target)continue;
+   const displaced=await db.query<MembershipRow>(`UPDATE rb_world_memberships
+    SET spatial_x=$2,spatial_y=$3,movement_sequence=movement_sequence+1,spatial_updated_at=now(),last_seen_at=now()
+    WHERE id=$1 AND membership_state='active' AND presence_mode='remote'
+    RETURNING ${fields}`,[target.id,displacement.to.x,displacement.to.y]);
+   if(!displaced.rows[0])continue;
+   await db.query(
+    "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.displaced',$4::jsonb)",
+    [worldId,target.id,target.identity_id,JSON.stringify({cause:"body.contact",byMembershipId:m.id,distanceMeters:displacement.distance,from:displacement.from,to:displacement.to,sequence:Number(displaced.rows[0].movement_sequence)})],
+   );
+   await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:target.identity_id,eventType:"spatial.body.displaced",outcome:"success",source:"spatial-engine",metadata:{worldId,actorMembershipId:m.id,targetMembershipId:target.id,distanceMeters:displacement.distance}});
+  }
   for(const contact of resolved.contacts){
    await db.query(
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
