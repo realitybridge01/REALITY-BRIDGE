@@ -16,9 +16,11 @@ export interface SkinAppearance { baseToneHex:string; undertone?:"warm"|"cool"|"
 export interface HairAppearance { colorHex:string; texture?:string; density?:number; hairline?:string; styleDescription?:string; }
 export interface FaceGeometry { faceShape?:string; foreheadProportion?:number; cheekboneWidth?:number; jawWidth?:number; chinProjection?:number; noseProfile?:string; lipShape?:string; facialAsymmetry?:Record<string,number>; }
 export interface FaceDetailProfile { schemaVersion:1; geometry:FaceGeometry; eyes:EyeAppearance; skin:SkinAppearance; hair?:HairAppearance; smile?:SmileAppearance; expressionDetails?:ExpressionDetail[]; presentationStyle:FacePresentationStyle; captureViews:FaceCaptureView[]; captureExpressions?:FaceCaptureExpression[]; reviewRequired:true; }
-export interface FaceReconstructionRequest { avatarId:string; identityId:string; presentationStyle:FacePresentationStyle; sourceMimeType:"image/jpeg"|"image/png"|"image/webp"; sourceSha256:string; sourceBytes:number; sourceStorageKey:string; consentVersion:string; consentedAt:string; }
-export interface FaceReconstructionRecord { id:string; avatarId:string; identityId:string; presentationStyle:FacePresentationStyle; status:FaceReconstructionStatus; sourceMimeType:string; sourceBytes:number; consentedAt:string; sourceDeleteAfter:string; sourceDeletedAt:string|null; resultAssetManifest:Record<string,unknown>; }
-export const FACE_SOURCE_MAX_BYTES = 10 * 1024 * 1024;\nexport const FACE_CAPTURE_MAX_SHOTS = 7;\nexport const FACE_CAPTURE_SET_MAX_BYTES = 50 * 1024 * 1024;
+export interface FaceReconstructionRequest { avatarId:string; identityId:string; presentationStyle:FacePresentationStyle; captures:FaceCaptureSet; consentVersion:string; consentedAt:string; }
+export interface FaceReconstructionRecord { id:string; avatarId:string; identityId:string; presentationStyle:FacePresentationStyle; status:FaceReconstructionStatus; captures:FaceCaptureSet; consentedAt:string; sourceDeleteAfter:string; sourceDeletedAt:string|null; resultAssetManifest:Record<string,unknown>; }
+export const FACE_SOURCE_MAX_BYTES = 10 * 1024 * 1024;
+export const FACE_CAPTURE_MAX_SHOTS = 7;
+export const FACE_CAPTURE_SET_MAX_BYTES = 50 * 1024 * 1024;
 export const FACE_SOURCE_ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const FACE_RECONSTRUCTION_CONSENT_VERSION = "2026-12-v1";
 export const FACE_PROFILE_CONFIDENCE_MIN = 0;
