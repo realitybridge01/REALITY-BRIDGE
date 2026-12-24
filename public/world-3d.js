@@ -161,7 +161,7 @@ if (canvas && fallback) {
       }
 
       const remoteMotionTracks=new Map();
-      const REMOTE_INTERPOLATION_DELAY=.12;
+      const REMOTE_INTERPOLATION_MIN=.08,REMOTE_INTERPOLATION_MAX=.28;
       function quaternionSlerp(a,b,t){
         const av=[Number(a?.x)||0,Number(a?.y)||0,Number(a?.z)||0,Number(a?.w??1)];
         const bv=[Number(b?.x)||0,Number(b?.y)||0,Number(b?.z)||0,Number(b?.w??1)];
@@ -179,18 +179,25 @@ if (canvas && fallback) {
         const rotation=avatar.rotation||{x:0,y:0,z:0,w:1};
         const signature=[position.x,position.y,position.z,rotation.x||0,rotation.y||0,rotation.z||0,rotation.w??1,avatar.motionState||"stationary"].join("|");
         let track=remoteMotionTracks.get(key);
-        if(!track){track={samples:[],sequence:null,signature:null,lastSeen:now};remoteMotionTracks.set(key,track);}
+        if(!track){track={samples:[],sequence:null,signature:null,lastSeen:now,lastSampleAt:null,interval:0.1,jitter:0};remoteMotionTracks.set(key,track);}
         const newer=sequence!==null?(track.sequence===null||sequence>track.sequence):signature!==track.signature;
         if(newer){
+          if(track.lastSampleAt!==null){
+            const interval=Math.max(.001,Math.min(2,now-track.lastSampleAt));
+            track.jitter+=(Math.abs(interval-track.interval)-track.jitter)/8;
+            track.interval+=(interval-track.interval)/8;
+          }
+          track.lastSampleAt=now;
           track.samples.push({time:now,position,rotation:{x:Number(rotation.x)||0,y:Number(rotation.y)||0,z:Number(rotation.z)||0,w:Number(rotation.w??1)},motionState:avatar.motionState||"stationary"});
-          if(track.samples.length>3)track.samples.shift();
+          while(track.samples.length>6||track.samples.length>2&&now-track.samples[0].time>1.25)track.samples.shift();
           if(sequence!==null)track.sequence=sequence;
           track.signature=signature;
         }
         track.lastSeen=now;
         const samples=track.samples;
         if(samples.length<2)return {...avatar,position,rotation,motionState:avatar.motionState||"stationary"};
-        const renderTime=now-REMOTE_INTERPOLATION_DELAY;
+        const adaptiveDelay=Math.max(REMOTE_INTERPOLATION_MIN,Math.min(REMOTE_INTERPOLATION_MAX,track.interval*1.25+track.jitter*3));
+        const renderTime=now-adaptiveDelay;
         let left=samples[0],right=samples[samples.length-1];
         for(let i=1;i<samples.length;i++){if(samples[i].time>=renderTime){left=samples[i-1];right=samples[i];break;}}
         if(renderTime<=left.time||right.time<=left.time)return {...avatar,position:left.position,rotation:left.rotation,motionState:left.motionState};
