@@ -27,6 +27,8 @@ export async function claimSpatialControl(worldId:string,identityId:string,sessi
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
 export async function updateSpatialPresence(worldId:string,identityId:string,sessionId:string,input:SpatialUpdateInput){
  const db=await getDatabasePool().connect();try{await db.query("BEGIN");
+ // Acquire the world simulation lock before row locks to avoid reciprocal-movement deadlocks.
+ await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[worldId]);
  const q=await db.query<MembershipRow>(`SELECT ${fields} FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE`,[worldId,identityId]);
  const m=q.rows[0];if(!m)throw new Error("active_world_membership_required");
  const lease=await db.query(`SELECT control_mode,expires_at FROM rb_spatial_control_leases WHERE membership_id=$1 AND identity_id=$2 AND session_id=$3 FOR UPDATE`,[m.id,identityId,sessionId]);
@@ -40,7 +42,6 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
-  await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[worldId+":"+m.instance_id]);
   const bodies=await db.query<{id:string;spatial_x:number;spatial_y:number;spatial_z:number}>(
    `SELECT id,spatial_x,spatial_y,spatial_z FROM rb_world_memberships
     WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND id<>$3
