@@ -7,6 +7,10 @@ export interface BodyContact {
   penetration: number;
   displacedPosition?: BodyPosition;
   displacedMovementSequence?: number;
+  balance?: number;
+  bodyState?: "standing" | "staggering" | "fallen" | "recovering";
+  stateDurationMs?: number;
+  impulse?: { x: number; y: number };
 }
 export interface BodyDisplacement { otherMembershipId: string; from: BodyPosition; to: BodyPosition; distance: number }
 export interface CollisionResolution {
