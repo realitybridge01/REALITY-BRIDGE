@@ -171,3 +171,10 @@ Los segmentos de extremidades ahora construyen una base ortonormal tridimensiona
 Las piernas ahora resuelven la posición de la rodilla mediante una solución geométrica de dos segmentos: el objetivo del tobillo define el eje cadera-tobillo, la ley de cosenos determina la distancia sobre ese eje y un vector de flexión selecciona el plano de la rodilla. Las longitudes se mantienen acotadas para evitar soluciones degeneradas cuando el objetivo queda fuera del alcance de la pierna. La fase de marcha distingue apoyo y oscilación: durante el apoyo fija la altura del pie y reduce su desplazamiento local; durante la oscilación eleva el pie y lo desplaza con la zancada.
 
 **Límites:** el apoyo todavía se calcula en coordenadas locales del avatar y no conserva un punto de contacto fijo en coordenadas mundiales mientras el cuerpo avanza. No es foot locking completo ni IK de brazos. El objetivo del tobillo es procedural, no procede de un controlador de locomoción, terreno o colisión. No hay todavía centro de masa, límites articulares anatómicos ni simulación dinámica.
+
+
+### RB-04.11 — Compensación del centro de masa durante la marcha
+
+El controlador procedural identifica una fase de apoyo a partir de la fase alternada de ambas piernas. Mientras hay locomoción, desplaza ligeramente el torso, la cabeza, los hombros, las caderas y los objetivos de los pies hacia la zona de soporte estimada. El desplazamiento está limitado para evitar oscilaciones excesivas y se deriva de la misma fase de marcha que gobierna la IK de las piernas.
+
+**Límites:** esta compensación es cinemática y aproximada; no calcula masa corporal real, aceleración, gravedad, polígono de soporte ni fuerzas de reacción. La posición del pie apoyado todavía depende de la posición actual del avatar y no queda anclada a una coordenada mundial persistente. La locomoción tampoco está sincronizada con una autoridad de animación del servidor.
