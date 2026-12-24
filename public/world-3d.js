@@ -49,15 +49,21 @@ if (canvas && fallback) {
         const sway=moving?Math.sin(phase)*.045:0;
         const reaction=state?.contactReaction||null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
         const recoil=age<720?Math.exp(-age/205)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
+        const stateDuration=Math.max(0,Number(reaction?.stateDurationMs)||0)/1000;
+        const balanceAge=stateDuration>0?Math.min(1,age/stateDuration):1;
+        const balanceEnvelope=(reaction?.bodyState==="fallen"||reaction?.bodyState==="staggering")&&age<stateDuration?Math.sin(balanceAge*Math.PI):0;
+        const fallAmount=reaction?.bodyState==="fallen"&&age<stateDuration?1-balanceAge*.72:0;
         const nx=Number(reaction?.normal?.x)||0,nz=Number(reaction?.normal?.y)||0;
-        const rx=recoil*nx*.19,rz=recoil*nz*.19;
-        const shoulderBias=recoil*(nx-nz)*.10,headLag=recoil*.045;
-        cube(vp,x+rx,.86+bob,z+rz,.52,1.02,.30,color);
-        if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cube(vp,x+rx-headLag*nx,1.66+bob,z+rz-headLag*nz,.42,.42,.42,headColor);
-        cube(vp,x-.34+rx+shoulderBias,.94+bob,z+sway+rz-shoulderBias,.18,.78,.20,color);
-        cube(vp,x+.34+rx-shoulderBias,.94+bob,z-sway+rz+shoulderBias,.18,.78,.20,color);
-        cube(vp,x-.16+rx,.30+bob,z+swing+rz,.19,.58,.22,color);
-        cube(vp,x+.16+rx,.30+bob,z-swing+rz,.19,.58,.22,color);
+        const ix=Number(reaction?.impulse?.x)||nx,iz=Number(reaction?.impulse?.y)||nz;
+        const rx=recoil*nx*.19+balanceEnvelope*ix*.12,rz=recoil*nz*.19+balanceEnvelope*iz*.12;
+        const shoulderBias=recoil*(nx-nz)*.10+balanceEnvelope*(ix-iz)*.12,headLag=recoil*.045+balanceEnvelope*.08;
+        const torsoY=.86+bob-fallAmount*.42,headY=1.66+bob-fallAmount*.82,armY=.94+bob-fallAmount*.28,legY=.30+bob-fallAmount*.10;
+        cube(vp,x+rx,torsoY,z+rz,.52,1.02-fallAmount*.30,.30,color);
+        if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cube(vp,x+rx-headLag*nx,headY,z+rz-headLag*nz,.42,.42,.42,headColor);
+        cube(vp,x-.34+rx+shoulderBias,armY,z+sway+rz-shoulderBias,.18,.78-fallAmount*.18,.20,color);
+        cube(vp,x+.34+rx-shoulderBias,armY,z-sway+rz+shoulderBias,.18,.78-fallAmount*.18,.20,color);
+        cube(vp,x-.16+rx,legY+bob,z+swing+rz,.19,.58-fallAmount*.12,.22,color);
+        cube(vp,x+.16+rx,legY+bob,z-swing+rz,.19,.58-fallAmount*.12,.22,color);
       }
       let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null,loadedFaceNormalTexture=null,requestedNormalUrl=null,loadedFaceRoughnessTexture=null,requestedRoughnessUrl=null;
       async function loadApprovedFace(url){
