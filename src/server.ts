@@ -20,6 +20,9 @@ import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.j
 import { validateMobilitySensorObservation } from "./engines/spatial/mobility-sensor.js";
 import { recordMobilitySensorObservation } from "./engines/spatial/mobility-sensor-repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
+import { createFaceCaptureSet, type FaceCaptureUpload } from "./engines/avatar/face-capture-intake.js";
+import { SupabasePrivateFaceObjectStorage } from "./engines/avatar/private-face-storage.js";
+import { FACE_RECONSTRUCTION_CONSENT_VERSION, FACE_PRESENTATION_STYLES, type FaceCaptureView, type FaceCaptureExpression } from "./engines/avatar/face-reconstruction-types.js";
 import { livenessPayload } from "./system/health.js";
 import { validateSocialMessage, validateSocialGroup, validateSocialPrivacy } from "./engines/social/types.js";
 import { getSocialProfile, updateSocialProfile, listSocialRelationships, requestSocialRelationship, respondSocialRelationship, createSocialGroup, listSocialGroups, joinSocialGroup, leaveSocialGroup, createDirectConversation, sendSocialMessage, listSocialMessages, listSocialConversations } from "./engines/social/repository.js";
@@ -43,7 +46,49 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
 }
 
 
-function json(res: ServerResponse, status: number, body: unknown): void {
+
+const MAX_FACE_CAPTURE_BODY_BYTES = 52 * 1024 * 1024;
+type MultipartPart = { name: string; filename?: string; contentType?: string; data: Buffer };
+async function readMultipart(req: IncomingMessage): Promise<Map<string, MultipartPart>> {
+  const contentType = req.headers["content-type"] ?? "";
+  const match = contentType.match(/^multipart\/form-data;\\s*boundary=(?:"([^"]+)"|([^;]+))/i);
+  const boundary = match?.[1] ?? match?.[2]?.trim();
+  if (!boundary || boundary.length > 200) throw new Error("multipart_boundary_invalid");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += b.length;
+    if (size > MAX_FACE_CAPTURE_BODY_BYTES) throw new Error("face_capture_request_too_large");
+    chunks.push(b);
+  }
+  const body = Buffer.concat(chunks), delimiter = Buffer.from(`--${boundary}`);
+  const parts = new Map<string, MultipartPart>();
+  let cursor = 0;
+  while (true) {
+    const start = body.indexOf(delimiter, cursor);
+    if (start < 0) break;
+    let hs = start + delimiter.length;
+    if (body.subarray(hs, hs + 2).toString() === "--") break;
+    if (body.subarray(hs, hs + 2).toString() === "\\r\\n") hs += 2;
+    const he = body.indexOf(Buffer.from("\\r\\n\\r\\n"), hs);
+    if (he < 0) throw new Error("multipart_headers_invalid");
+    const headers = body.subarray(hs, he).toString("latin1");
+    const next = body.indexOf(delimiter, he + 4);
+    if (next < 0) throw new Error("multipart_terminator_missing");
+    let end = next;
+    if (body.subarray(end - 2, end).toString() === "\\r\\n") end -= 2;
+    const d = headers.match(/content-disposition:\\s*form-data;[^\\r\\n]*name="([^"]+)"(?:;\\s*filename="([^"]*)")?/i);
+    if (!d) throw new Error("multipart_disposition_invalid");
+    const ct = headers.match(/content-type:\\s*([^\\r\\n]+)/i);
+    if (parts.has(d[1])) throw new Error("multipart_duplicate_field");
+    parts.set(d[1], { name:d[1], ...(d[2] !== undefined ? {filename:d[2]} : {}),
+      ...(ct ? {contentType:ct[1].trim().toLowerCase()} : {}), data:body.subarray(he+4,end) });
+    cursor = next;
+  }
+  return parts;
+}
+\nfunction json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
 }
@@ -391,6 +436,55 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       catch(error){const code=error instanceof Error?error.message:"message_send_failed";return json(res,code==="conversation_membership_required"?403:409,{error:code});}
     }
     return json(res,405,{error:"method_not_allowed"});
+  }
+
+  const faceCaptureMatch = req.method === "POST" ? (req.url ?? "").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})\\/face-captures$/i) : null;
+  if (faceCaptureMatch) {
+    const auth = req.headers.authorization;
+    const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    const session = await findActiveSession(token);
+    if (!session) return json(res,401,{error:"unauthenticated"});
+    if (!await consumeLoginAttempt(`face-capture:${session.identityId}`,req.socket.remoteAddress??"unknown"))
+      return json(res,429,{error:"rate_limited"});
+    let parts: Map<string,MultipartPart>;
+    try { parts=await readMultipart(req); }
+    catch(error) { const code=error instanceof Error?error.message:"invalid_multipart"; return json(res,code==="face_capture_request_too_large"?413:400,{error:code}); }
+    const field=(name:string)=>parts.get(name)?.data.toString("utf8")??"";
+    const style=field("presentationStyle");
+    if(!FACE_PRESENTATION_STYLES.includes(style as typeof FACE_PRESENTATION_STYLES[number]) ||
+       field("consentAccepted")!=="true" || field("consentVersion")!==FACE_RECONSTRUCTION_CONSENT_VERSION)
+      return json(res,400,{error:"face_capture_consent_or_style_invalid"});
+    const required=[
+      {name:"capture_front_neutral",view:"front",expression:"neutral"},
+      {name:"capture_front_smiling",view:"front",expression:"smiling"},
+      {name:"capture_profile_left_neutral",view:"profile_left",expression:"neutral"},
+      {name:"capture_profile_right_neutral",view:"profile_right",expression:"neutral"},
+    ] as const;
+    const optional=[
+      {name:"capture_three_quarter_left_neutral",view:"three_quarter_left",expression:"neutral"},
+      {name:"capture_three_quarter_right_neutral",view:"three_quarter_right",expression:"neutral"},
+      {name:"capture_front_frowning",view:"front",expression:"frowning"},
+    ] as const;
+    const captures:FaceCaptureUpload[]=[];
+    for(const shot of [...required,...optional]){
+      const file=parts.get(shot.name);
+      if(!file && required.some(x=>x.name===shot.name)) return json(res,400,{error:"required_face_capture_missing",field:shot.name});
+      if(!file) continue;
+      if(!file.filename||!file.contentType) return json(res,400,{error:"face_capture_file_metadata_invalid"});
+      captures.push({view:shot.view,expression:shot.expression,declaredMimeType:file.contentType,bytes:file.data,capturedAt:new Date().toISOString()});
+    }
+    try {
+      const result=await createFaceCaptureSet({identityId:session.identityId,avatarId:faceCaptureMatch[1],
+        presentationStyle:style as typeof FACE_PRESENTATION_STYLES[number],consentAccepted:true,
+        consentVersion:FACE_RECONSTRUCTION_CONSENT_VERSION,captures},new SupabasePrivateFaceObjectStorage());
+      return json(res,202,{reconstruction:result});
+    } catch(error) {
+      const code=error instanceof Error?error.message:"face_capture_failed";
+      const status=code==="face_capture_avatar_not_owned_or_inactive"?404:
+        code==="face_reconstruction_already_active"?409:
+        code==="private_face_storage_not_configured"?503:400;
+      return json(res,status,{error:code});
+    }
   }
   if (req.url === "/v1/avatars" || /^\/v1\/avatars\/[0-9a-f-]{36}(?:\/(?:revisions|default|activate))?$/i.test(req.url ?? "")) {
     const authorization=req.headers.authorization;
