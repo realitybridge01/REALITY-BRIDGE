@@ -3,6 +3,7 @@ import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
+import {resolveBodyCollisions} from "./physics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
 const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
 function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
@@ -36,6 +37,26 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   if(!input.position)throw new Error("position_required");
   x=input.position.x;y=input.position.y;z=input.position.z;
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
+  // Serialize collision resolution per world instance. This prevents two
+  // simultaneous movement requests from passing through the same body.
+  await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[worldId+":"+m.instance_id]);
+  const bodies=await db.query<{id:string;spatial_x:number;spatial_y:number;spatial_z:number}>(
+   `SELECT id,spatial_x,spatial_y,spatial_z FROM rb_world_memberships
+    WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND id<>$3
+    ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
+  const resolved=resolveBodyCollisions(
+   {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
+   {x,y,z},
+   bodies.rows.map(body=>({id:body.id,position:{x:Number(body.spatial_x),y:Number(body.spatial_y),z:Number(body.spatial_z)}})),
+   m.id,
+  );
+  x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;
+  for(const contact of resolved.contacts){
+   await db.query(
+    "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
+    [worldId,m.id,identityId,JSON.stringify({otherMembershipId:contact.otherMembershipId,kind:contact.kind,normal:contact.normal,penetrationMeters:contact.penetration,position:{x,y,z}})],
+   );
+  }
  }else if(input.mode==="physical"){
   if(!input.gps)throw new Error("gps_required");
   const sampleTime=Date.parse(input.observedAt),now=Date.now();
@@ -68,7 +89,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  await db.query("UPDATE rb_spatial_control_leases SET expires_at=now()+interval '90 seconds' WHERE membership_id=$1",[m.id]);
  await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'presence.moved',$4::jsonb)",[worldId,m.id,identityId,JSON.stringify({mode:input.mode,sequence:Number(updated.rows[0].movement_sequence),position:{x,y,z},accuracyM:accuracy,motionState:input.motionState??"unknown"})]);
  await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"spatial.presence.updated",outcome:"success",source:"spatial-engine",metadata:{worldId,membershipId:m.id,mode:input.mode,sequence:Number(updated.rows[0].movement_sequence)}});
- await db.query("COMMIT");return map(updated.rows[0]);
+ await db.query("COMMIT");return {...map(updated.rows[0]),contacts:input.mode==="remote"?[]:[]};
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
 export async function getNearbyPresence(worldId:string,identityId:string,radiusMeters:number){
  const world=await getDatabasePool().query<{visibility:string;owner_identity_id:string}>(`SELECT visibility,owner_identity_id FROM rb_worlds WHERE id=$1 AND lifecycle_state='published'`,[worldId]);
