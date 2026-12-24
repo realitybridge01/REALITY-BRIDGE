@@ -251,9 +251,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       }
     }
   }
-  if (req.url === "/v1/social/profile" || req.url === "/v1/social/relationships" ||
-      req.url === "/v1/social/groups" || req.url === "/v1/social/conversations" ||
-      /^\\/v1\\/social\\/(relationships|groups|conversations)\\/[0-9a-f-]{36}(?:\\/(accept|reject|block|unblock|join|leave|messages))?$/i.test(req.url ?? "")) {
+  const socialPath=new URL(req.url??"/","http://localhost").pathname;
+  if (socialPath === "/v1/social/profile" || socialPath === "/v1/social/relationships" ||
+      socialPath === "/v1/social/groups" || socialPath === "/v1/social/conversations" ||
+      /^\\/v1\\/social\\/(relationships|groups|conversations)\\/[0-9a-f-]{36}(?:\\/(accept|reject|block|unblock|join|leave|messages))?$/i.test(socialPath)) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -298,9 +299,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try{return json(res,201,{conversation:await createDirectConversation(identityId,target)});}
       catch(error){const code=error instanceof Error?error.message:"conversation_creation_failed";return json(res,code==="direct_messages_not_allowed"||code==="relationship_blocked"?403:409,{error:code});}
     }
-    const messageMatch=(req.url??"").match(/^\\/v1\\/social\\/conversations\\/([0-9a-f-]{36})\\/messages$/i);
+    const messageMatch=socialPath.match(/^\\/v1\\/social\\/conversations\\/([0-9a-f-]{36})\\/messages$/i);
     if(messageMatch&&req.method==="GET"){
       const url=new URL(req.url??"/","http://localhost"),before=url.searchParams.get("before")??undefined;
+      if(before!==undefined&&!/^\\d{1,20}$/.test(before))return json(res,400,{error:"message_cursor_invalid"});
       return json(res,200,{messages:await listSocialMessages(identityId,messageMatch[1],before)});
     }
     if(messageMatch&&req.method==="POST"){
