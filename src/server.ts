@@ -304,7 +304,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -320,6 +320,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
       if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
+      if(req.method==="POST"&&action==="telemetry-ping"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        const nonce=body&&typeof body==="object"&&!Array.isArray(body)?(body as Record<string,unknown>).nonce:null;
+        if(typeof nonce!=="string"||nonce.length<1||nonce.length>96)return json(res,400,{error:"telemetry_nonce_invalid"});
+        try{await getWorldPresence(id,session.identityId);return json(res,200,{nonce,serverTime:Date.now()});}
+        catch{return json(res,409,{error:"active_world_membership_required"});}
+      }
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
