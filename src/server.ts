@@ -35,9 +35,9 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   await Promise.all(streams.map(async (stream) => {
     try {
       const presence = await getWorldPresence(worldId, stream.identityId);
-      if (!stream.response.destroyed) stream.response.write(`event: presence\\ndata: ${JSON.stringify({ presence })}\\n\\n`);
+      if (!stream.response.destroyed) stream.response.write(`event: presence\ndata: ${JSON.stringify({ presence })}\n\n`);
     } catch {
-      if (!stream.response.destroyed) stream.response.write("event: unavailable\\ndata: {}\\n\\n");
+      if (!stream.response.destroyed) stream.response.write("event: unavailable\ndata: {}\n\n");
     }
   }));
 }
@@ -244,9 +244,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         let initial;
         try{initial=await getWorldPresence(id,session.identityId);}catch{return json(res,404,{error:"world_not_available"});}
         res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
-        res.write("retry: 3000\\n");
-        res.write(`event: presence\\ndata: ${JSON.stringify({presence:initial})}\\n\\n`);
-        const heartbeat=setInterval(()=>{if(!res.destroyed)res.write(": keep-alive\\n\\n");},20000);
+        res.write("retry: 3000\n");
+        res.write(`event: presence\ndata: ${JSON.stringify({presence:initial})}\n\n`);
+        const heartbeat=setInterval(()=>{if(!res.destroyed)res.write(": keep-alive\n\n");},20000);
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat};
         worldStreams.add(stream);
         res.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
@@ -556,7 +556,7 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, host, () => {
-  process.stdout.write(`REALITY BRIDGE API listening on http://${host}:${port}\\n`);
+  process.stdout.write(`REALITY BRIDGE API listening on http://${host}:${port}\n`);
 });
 
 let shuttingDown = false;
