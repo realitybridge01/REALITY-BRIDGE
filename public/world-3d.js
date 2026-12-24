@@ -48,12 +48,14 @@ if (canvas && fallback) {
         const bob=moving?Math.abs(Math.cos(phase))*.055:0;
         const sway=moving?Math.sin(phase)*.045:0;
         const reaction=isOwn?state?.contactReaction:null,age=reaction?Math.max(0,time-reaction.receivedAt):9999;
-        const recoil=age<650?Math.exp(-age/190)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
-        const rx=recoil*(Number(reaction?.normal?.x)||0)*.16,rz=recoil*(Number(reaction?.normal?.y)||0)*.16;
+        const recoil=age<720?Math.exp(-age/205)*Math.max(0,Math.min(1,Number(reaction.impact)||0)):0;
+        const nx=Number(reaction?.normal?.x)||0,nz=Number(reaction?.normal?.y)||0;
+        const rx=recoil*nx*.19,rz=recoil*nz*.19;
+        const shoulderBias=recoil*(nx-nz)*.10,headLag=recoil*.045;
         cube(vp,x+rx,.86+bob,z+rz,.52,1.02,.30,color);
-        if(!(isOwn&&drawFaceHead(vp,x+rx,z+rz,state,time)))cube(vp,x+rx,1.66+bob,z+rz,.42,.42,.42,headColor);
-        cube(vp,x-.34+rx,.94+bob,z+sway+rz,.18,.78,.20,color);
-        cube(vp,x+.34+rx,.94+bob,z-sway+rz,.18,.78,.20,color);
+        if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cube(vp,x+rx-headLag*nx,1.66+bob,z+rz-headLag*nz,.42,.42,.42,headColor);
+        cube(vp,x-.34+rx+shoulderBias,.94+bob,z+sway+rz-shoulderBias,.18,.78,.20,color);
+        cube(vp,x+.34+rx-shoulderBias,.94+bob,z-sway+rz+shoulderBias,.18,.78,.20,color);
         cube(vp,x-.16+rx,.30+bob,z+swing+rz,.19,.58,.22,color);
         cube(vp,x+.16+rx,.30+bob,z-swing+rz,.19,.58,.22,color);
       }
