@@ -10,7 +10,7 @@ import { registerIdentityDevice, listIdentityDevices, revokeIdentityDevice } fro
 import { createStepUpOptions, verifyStepUp } from "./engines/identity/step-up.js";
 import { createAvatar, listAvatarsForIdentity, setDefaultAvatar, transitionAvatar } from "./engines/avatar/repository.js";
 import { updateAvatarProfile, listAvatarRevisions } from "./engines/avatar/application.js";
-import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
+import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl } from "./engines/spatial/repository.js";
@@ -242,6 +242,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const next=action==="publish"?"published":"maintenance";
         const world=await transitionWorld(id,session.identityId,next,expectedVersion as number);
         return world?json(res,200,{world}):json(res,409,{error:"world_transition_conflict"});
+      }
+      if(req.method==="GET"&&action==="instances"){
+        try{return json(res,200,{instances:await listWorldInstances(id,session.identityId)});}
+        catch{return json(res,404,{error:"world_not_available"});}
       }
       if(req.method==="POST"&&action==="instances"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
