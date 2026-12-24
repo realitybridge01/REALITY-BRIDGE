@@ -41,6 +41,18 @@ export async function createWorldInstance(worldId:string,ownerIdentityId:string,
  [worldId,ownerIdentityId,instanceKey,capacity,regionId]);
  if(!q.rows[0])throw new Error("published_world_required_or_not_owned");return q.rows[0];
 }
+
+export async function listWorldInstances(worldId:string,identityId:string){
+ const q=await getDatabasePool().query(`SELECT i.id,i.world_id,i.instance_key,i.lifecycle_state,i.capacity,i.current_population,
+  i.region_id,i.started_at,i.heartbeat_at
+  FROM rb_world_instances i JOIN rb_worlds w ON w.id=i.world_id
+  WHERE i.world_id=$1 AND i.lifecycle_state='running'
+  AND (w.visibility='public' OR w.owner_identity_id=$2
+    OR EXISTS(SELECT 1 FROM rb_world_memberships m WHERE m.world_id=w.id AND m.identity_id=$2 AND m.membership_state='active'))
+  ORDER BY i.started_at ASC LIMIT 100`,[worldId,identityId]);
+ return q.rows;
+}
+
 export async function enterWorld(worldId:string,identityId:string,instanceId:string,avatarId:string){
  const db=await getDatabasePool().connect();try{await db.query("BEGIN");
  const identity=await db.query("SELECT identity_type,status FROM rb_identities WHERE id=$1 FOR UPDATE",[identityId]);
