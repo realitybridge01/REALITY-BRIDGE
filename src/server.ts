@@ -160,7 +160,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
