@@ -182,7 +182,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
         const input=body as Record<string,unknown>;
         if(typeof input.zoneKey!=="string"||(input.safetyLevel!=="restricted"&&input.safetyLevel!=="caution"))return json(res,400,{error:"safety_zone_invalid"});
-        try{return json(res,201,{zone:await createSafetyZone({worldId:id,actorIdentityId:session.identityId,zoneKey:input.zoneKey,safetyLevel:input.safetyLevel,geometry:input.geometry,source:typeof input.source==="string"?input.source:"operator"})});}
+        try{return json(res,201,{zone:await createSafetyZone({worldId:id,actorIdentityId:session.identityId,zoneKey:input.zoneKey,safetyLevel:input.safetyLevel,geometry:input.geometry,source:"operator"})});}
         catch(error){const code=error instanceof Error?error.message:"safety_zone_creation_failed";return json(res,code==="world_owner_required"?403:400,{error:code});}
       }
       if(req.method==="GET"&&action==="nearby"){
