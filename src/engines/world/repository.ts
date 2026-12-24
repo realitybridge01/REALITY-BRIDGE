@@ -101,30 +101,3 @@ export async function getWorldPresence(worldId:string,identityId:string){
  return q.rows;
 }
 
-export type WorldEmote = "wave" | "greet" | "dance" | "cheer";
-export async function createWorldEmote(worldId:string,identityId:string,targetAvatarId:string,action:WorldEmote){
- const db=await getDatabasePool().connect();try{await db.query("BEGIN");
- const actorQ=await db.query<{id:string;instance_id:string;avatar_id:string|null;spatial_x:number;spatial_y:number;presence_mode:string}>(
-  `SELECT id,instance_id,avatar_id,spatial_x,spatial_y,presence_mode FROM rb_world_memberships
-   WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE`,[worldId,identityId]);
- const actor=actorQ.rows[0];if(!actor||!actor.avatar_id)throw new Error("active_avatar_membership_required");
- if(actor.presence_mode!=="remote")throw new Error("virtual_presence_required");
- const targetQ=await db.query<{id:string;identity_id:string;instance_id:string;avatar_id:string|null;spatial_x:number;spatial_y:number;presence_mode:string;display_name:string}>(
-  `SELECT m.id,m.identity_id,m.instance_id,m.avatar_id,m.spatial_x,m.spatial_y,m.presence_mode,a.display_name
-   FROM rb_world_memberships m LEFT JOIN rb_avatars a ON a.id=m.avatar_id
-   WHERE m.world_id=$1 AND m.avatar_id=$2 AND m.membership_state='active' FOR UPDATE OF m`,[worldId,targetAvatarId]);
- const target=targetQ.rows[0];if(!target||!target.avatar_id)throw new Error("target_avatar_not_available");
- if(target.identity_id===identityId)throw new Error("self_interaction_not_allowed");
- if(target.instance_id!==actor.instance_id)throw new Error("target_not_in_same_instance");
- if(target.presence_mode!=="remote")throw new Error("virtual_presence_required");
- const distance=Math.hypot(Number(actor.spatial_x)-Number(target.spatial_x),Number(actor.spatial_y)-Number(target.spatial_y));
- if(distance>3.5)throw new Error("target_out_of_interaction_range");
- const actorNameQ=await db.query<{display_name:string}>(`SELECT display_name FROM rb_avatars WHERE id=$1`,[actor.avatar_id]);
- const actorName=actorNameQ.rows[0]?.display_name??"Avatar";
- const payload={action,actorAvatarId:actor.avatar_id,actorName,targetAvatarId:target.avatar_id,targetName:target.display_name??"Avatar",interactionMode:"virtual_emote"};
- const event=await db.query<{id:string}>(`INSERT INTO rb_world_state_events(world_id,instance_id,identity_id,event_type,payload)
-  VALUES($1,$2,$3,'world.avatar.emote',$4::jsonb) RETURNING id`,[worldId,actor.instance_id,identityId,JSON.stringify(payload)]);
- await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:target.identity_id,eventType:"world.avatar.emote",outcome:"success",source:"world-engine",metadata:{worldId,instanceId:actor.instance_id,action,targetAvatarId:target.avatar_id}});
- await db.query("COMMIT");return{eventId:event.rows[0]?.id??null,instanceId:actor.instance_id,...payload};
- }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}
-}
