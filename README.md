@@ -65,13 +65,14 @@ A persistent hybrid-reality platform connecting physical places, digital worlds,
 ## First interactive web client
 
 The API serves a minimal browser client at `/` (also `/app`). It currently supports:
+- Register a human identity with a unique handle, optional email, and password (12–256 characters); registration creates the credential and first session atomically.
 - Sign in with an existing identity.
 - View and create avatars.
 - Discover published worlds.
 - Create and publish a world, create its first running instance, and enter it.
 - Re-enter an available running instance with an owned avatar.
 
-This is an integration milestone, not a finished 3D client. It does not yet provide public identity registration, a renderer, live multiplayer transport, movement controls, or native mobile clients. A PostgreSQL database with migrations 001–018 applied is required for the identity/avatar/world/social flows used by the client. Economy/payment functionality is not part of this milestone.
+This is an integration milestone, not a finished 3D client. It does not yet provide a 3D renderer, live multiplayer transport, movement controls, or native mobile clients. A PostgreSQL database with migrations 001–018 applied is required for the identity/avatar/world/social flows used by the client. Economy/payment functionality is not part of this milestone.
 
 ## Security baseline
 
