@@ -1,0 +1,49 @@
+# RB-04 — Spatial Engine: Hybrid Physical/Digital Presence
+
+## Purpose
+RB-04 gives REALITY BRIDGE one persistent spatial model that can be inhabited remotely or synchronized to a person's real-world movement. A human identity keeps one canonical avatar; presence mode changes the controller and input source, not identity or avatar.
+
+## Presence modes
+- `remote`: keyboard, gamepad or touch drives the avatar in virtual local-meter coordinates.
+- `physical`: device GPS is mapped to the world's local-meter frame using a configured geospatial origin.
+- `spectator`: the user observes without moving the avatar.
+
+The same world and membership model is used for all modes. A person at home and a person walking in the corresponding physical place can meet in the same virtual space. This initial slice stores spatial coordinates in the same world coordinate frame; rendering and realtime transport are later integrations.
+
+## Coordinate frame
+For physical synchronization, a published world's `spatial_config` must include:
+```json
+{
+  "origin": {
+    "latitude": 27.49,
+    "longitude": -109.94
+  }
+}
+```
+The adapter maps GPS latitude/longitude to a local tangent-plane approximation in meters (east/north), using the origin latitude for longitude scaling. This is suitable for a bounded city/region pilot, not planetary-scale geodesy. A future geospatial service must use a proper geodetic projection/ellipsoid and PostGIS where available.
+
+## Control authority
+A membership has one control lease. A lease is bound to an authenticated server session, has a 90-second expiry, and is renewed by accepted movement updates. A second session cannot take over until the lease expires. Remote movement is rejected while the membership is in physical mode; the client must explicitly claim a new mode. A lease is not a device attestation and must not be treated as proof of physical location.
+
+## Physical safety policy
+- Physical updates require reported GPS accuracy no worse than 25 m.
+- Vehicle motion state is rejected; client motion classification is advisory and must not be trusted as the only vehicle detector.
+- Implausible speed is rejected using elapsed server time and reported GPS accuracy.
+- Physical samples must be fresh; future or stale timestamps are rejected.
+- Active restricted geofences reject physical movement into their polygon.
+- A lost/poor GPS fix must stop spatially sensitive actions rather than extrapolate movement.
+- The client should use a low-distraction walking UI, audio/haptics, and never require screen interaction while crossing streets or driving.
+
+These checks reduce risk but cannot guarantee safety: GPS drift, spoofing, sensor limitations, map errors and incomplete geofence data remain possible. Do not place gameplay objectives in roads, rail corridors, water, private property or restricted facilities. Geofence data requires trusted operator curation and current authoritative sources.
+
+## API
+All routes require an active bearer session.
+- `POST /v1/worlds/:id/control` — body `{"mode":"remote"|"physical"|"spectator"}`; claims the single 90-second control lease.
+- `POST /v1/worlds/:id/move` — sequence-checked movement. Remote body includes `position:{x,y,z}`; physical body includes `gps:{latitude,longitude,altitude?,accuracyM}`; both include `mode`, `expectedSequence`, `observedAt`, optional `rotation` and `motionState`.
+- `GET /v1/worlds/:id/nearby?radius=50` — nearby active presences in the same world coordinate frame, 1–500 m.
+
+## Persistence
+Migration 014 adds normalized position/orientation fields, mode, motion metadata, monotonically increasing movement sequence, expiring control leases, operator safety zones and append-only spatial events. Existing JSON position/rotation columns are retained for backward compatibility.
+
+## Explicit non-goals of this slice
+No map provider, GPS SDK, AR renderer, navigation, WebSocket fan-out, indoor positioning, authoritative road network, anti-spoofing attestation or emergency-response service is included. No runtime migration, build, integration test or field safety validation is claimed by this commit. Before public use, integrate trusted geospatial datasets, client sensor permissions, realtime transport, server-side risk policy, privacy controls and independent field testing.
