@@ -155,13 +155,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "authenticator_not_found" });
     }
   }
-  if(req.url==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby))?$/i.test(req.url??"")){
+  const worldPath=new URL(req.url??"/","http://localhost").pathname;
+  if(worldPath==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
     if(!session)return json(res,401,{error:"unauthenticated"});
-    if(req.method==="GET"&&req.url==="/v1/worlds")return json(res,200,{worlds:await listDiscoverableWorlds(session.identityId)});
-    if(req.method==="POST"&&req.url==="/v1/worlds"){
+    if(req.method==="GET"&&worldPath==="/v1/worlds")return json(res,200,{worlds:await listDiscoverableWorlds(session.identityId)});
+    if(req.method==="POST"&&worldPath==="/v1/worlds"){
       let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
       const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
       try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
