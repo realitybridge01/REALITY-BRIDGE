@@ -44,7 +44,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   // simultaneous movement requests from passing through the same body.
   const bodies=await db.query<{id:string;spatial_x:number;spatial_y:number;spatial_z:number}>(
    `SELECT id,spatial_x,spatial_y,spatial_z FROM rb_world_memberships
-    WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND id<>$3
+    WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND presence_mode='remote' AND id<>$3
     ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
