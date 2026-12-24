@@ -3,7 +3,7 @@ const fallback = document.getElementById("worldCanvas");
 if (canvas && fallback) {
   const gl = canvas.getContext("webgl", { antialias: true, alpha: false, powerPreference: "low-power" });
   if (gl) {
-    const vertex = "attribute vec3 aPosition;\nuniform mat4 uMvp;\nvoid main(){ gl_Position=uMvp*vec4(aPosition,1.0); }";
+    const vertex = "attribute vec3 aPosition;\\nattribute vec2 aUv;\\nvarying vec2 vUv;\nuniform mat4 uMvp;\nvoid main(){ vUv=aUv; gl_Position=uMvp*vec4(aPosition,1.0); }";
     const fragment = "precision mediump float;\nuniform vec4 uColor;\nvoid main(){ gl_FragColor=uColor; }";
     function shader(type, source) {
       const s = gl.createShader(type);
@@ -28,8 +28,8 @@ if (canvas && fallback) {
         -.5,.5,-.5, .5,.5,.5, -.5,.5,.5, -.5,.5,-.5, .5,.5,-.5, .5,.5,.5
       ]);
       const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
-      const position=gl.getAttribLocation(program,"aPosition");gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
-      const mvpLocation=gl.getUniformLocation(program,"uMvp"),colorLocation=gl.getUniformLocation(program,"uColor");
+      const position=gl.getAttribLocation(program,"aPosition"),uvLocation=gl.getAttribLocation(program,"aUv");gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);
+      const mvpLocation=gl.getUniformLocation(program,"uMvp"),colorLocation=gl.getUniformLocation(program,"uColor"),textureLocation=gl.getUniformLocation(program,"uTexture"),useTextureLocation=gl.getUniformLocation(program,"uUseTexture");
       const identity=()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
       function multiply(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
       function perspective(fov,aspect,near,far){const f=1/Math.tan(fov/2),nf=1/(near-far),o=new Float32Array(16);o[0]=f/aspect;o[5]=f;o[10]=(far+near)*nf;o[11]=-1;o[14]=2*far*near*nf;return o}
@@ -38,7 +38,7 @@ if (canvas && fallback) {
       const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
       function lookAt(eye,center,up){const z=norm([eye[0]-center[0],eye[1]-center[1],eye[2]-center[2]]),x=norm(cross(up,z)),y=cross(z,x),o=identity();o[0]=x[0];o[1]=y[0];o[2]=z[0];o[4]=x[1];o[5]=y[1];o[6]=z[1];o[8]=x[2];o[9]=y[2];o[10]=z[2];o[12]=-dot(x,eye);o[13]=-dot(y,eye);o[14]=-dot(z,eye);return o}
       function model(x,y,z,sx,sy,sz){const m=identity();m[0]=sx;m[5]=sy;m[10]=sz;m[12]=x;m[13]=y;m[14]=z;return m}
-      function cube(vp,x,y,z,sx,sy,sz,color){gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,y,z,sx,sy,sz)));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36)}
+      function cube(vp,x,y,z,sx,sy,sz,color){gl.uniform1i(useTextureLocation,0);gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,y,z,sx,sy,sz)));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36)}
       const C={ground:[.035,.09,.13,1],building:[.10,.27,.36,1],glass:[.13,.43,.52,1],player:[.36,.93,.82,1],head:[.88,.98,.96,1],other:[.57,.48,.94,1],live:[.96,.68,.22,1],line:[.13,.24,.30,1]};
       function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false){
         const moving=motion==="walking"||motion==="running";
@@ -54,7 +54,7 @@ if (canvas && fallback) {
         cube(vp,x-.16,.30+bob,z+swing,.19,.58,.22,color);
         cube(vp,x+.16,.30+bob,z-swing,.19,.58,.22,color);
       }
-      let loadedFaceMesh=null,requestedFaceUrl=null;
+      let loadedFaceMesh=null,requestedFaceUrl=null,loadedFaceTexture=null,requestedTextureUrl=null;
       async function loadApprovedFace(url){
         if(!url||url===requestedFaceUrl)return;
         requestedFaceUrl=url;loadedFaceMesh=null;
@@ -77,6 +77,19 @@ if (canvas && fallback) {
           for(let i=0;i<accessor.count;i++)for(let axis=0;axis<3;axis++){const value=dv.getFloat32(start+i*stride+axis*4,true);if(!Number.isFinite(value))throw new Error("face_mesh_nonfinite_position");positions[i*3+axis]=value;min[axis]=Math.min(min[axis],value);max[axis]=Math.max(max[axis],value);}
           const center=min.map((v,i)=>(v+max[i])/2),height=max[1]-min[1];if(height<0.001||height>10000)throw new Error("face_mesh_bounds_invalid");
           const scale=.42/height;for(let i=0;i<positions.length;i+=3){positions[i]=(positions[i]-center[0])*scale;positions[i+1]=(positions[i+1]-center[1])*scale;positions[i+2]=(positions[i+2]-center[2])*scale;}
+
+          let uvBuffer=null;
+          const uvIndex=primitive.attributes?.TEXCOORD_0;
+          if(uvIndex!==undefined){
+            const ua=json.accessors?.[uvIndex],ub=json.bufferViews?.[ua?.bufferView],componentBytes=ua?.componentType===5126?4:ua?.componentType===5123?2:ua?.componentType===5121?1:0;
+            if(ua&&ub&&ua.type==="VEC2"&&componentBytes&&ua.count===accessor.count){
+              const uvStride=ub.byteStride||componentBytes*2,uvStart=(ub.byteOffset||0)+(ua.byteOffset||0);
+              if(uvStart+(ua.count-1)*uvStride+componentBytes*2>bin.byteLength)throw new Error("face_mesh_uv_bounds");
+              const uvData=new Float32Array(ua.count*2);
+              for(let i=0;i<ua.count;i++)for(let axis=0;axis<2;axis++){const at=uvStart+i*uvStride+axis*componentBytes;uvData[i*2+axis]=componentBytes===4?dv.getFloat32(at,true):componentBytes===2?dv.getUint16(at,true)/65535:dv.getUint8(at)/255;}
+              uvBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uvBuffer);gl.bufferData(gl.ARRAY_BUFFER,uvData,gl.STATIC_DRAW);
+            }
+          }
           let indices=null;
           if(primitive.indices!==undefined){
             const ia=json.accessors?.[primitive.indices],ib=json.bufferViews?.[ia?.bufferView],types={5121:1,5123:2,5125:4},width=types[ia?.componentType];
@@ -86,19 +99,35 @@ if (canvas && fallback) {
           }
           const positionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,positions,gl.STATIC_DRAW);
           let indexBuffer=null;if(indices){indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);}
-          loadedFaceMesh={positionBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType:gl.UNSIGNED_INT,indexed:!!indices};
+          loadedFaceMesh={positionBuffer,uvBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType:gl.UNSIGNED_INT,indexed:!!indices};
         }catch(error){console.warn("REALITY BRIDGE: no se pudo cargar la malla facial aprobada; se conserva la cabeza provisional.",error);requestedFaceUrl=null;}
+      }
+
+      async function loadApprovedFaceTexture(url){
+        if(!url||url===requestedTextureUrl)return;
+        requestedTextureUrl=url;loadedFaceTexture=null;
+        try{
+          const response=await fetch(url,{credentials:"omit",cache:"no-store"});
+          if(!response.ok)throw new Error("face_texture_download_failed");
+          const blob=await response.blob();if(!["image/png","image/jpeg","image/webp"].includes(blob.type))throw new Error("face_texture_mime_unsupported");
+          const bitmap=await createImageBitmap(blob),texture=gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bitmap);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.generateMipmap(gl.TEXTURE_2D);bitmap.close();loadedFaceTexture=texture;
+        }catch(error){console.warn("REALITY BRIDGE: textura facial no disponible; se conserva el material base.",error);requestedTextureUrl=null;}
       }
       function drawFaceHead(vp,x,z){
         if(!loadedFaceMesh)return false;
+        gl.uniform1i(useTextureLocation,!!loadedFaceTexture?1:0);if(loadedFaceTexture){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,loadedFaceTexture);gl.uniform1i(textureLocation,0);}
         gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.positionBuffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+        if(loadedFaceMesh.uvBuffer){gl.enableVertexAttribArray(uvLocation);gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.uvBuffer);gl.vertexAttribPointer(uvLocation,2,gl.FLOAT,false,0,0);}else{gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);}
         if(loadedFaceMesh.indexed)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,loadedFaceMesh.indexBuffer);
         gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,1.66,z,1,1,1)));gl.uniform4fv(colorLocation,[.86,.72,.65,1]);
         if(loadedFaceMesh.indexed){const uintExt=gl.getExtension("OES_element_index_uint");if(loadedFaceMesh.indexType===gl.UNSIGNED_INT&&!uintExt)throw new Error("face_mesh_uint_indices_unsupported");gl.drawElements(gl.TRIANGLES,loadedFaceMesh.count,loadedFaceMesh.indexType,0);}else gl.drawArrays(gl.TRIANGLES,0,loadedFaceMesh.count);
-        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);return true;
+        gl.uniform1i(useTextureLocation,0);gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);return true;
       }
       function render(){
-        const state=window.rbWorldState,w=canvas.clientWidth||640,h=canvas.clientHeight||360,dpr=Math.min(window.devicePixelRatio||1,1.75);if(state?.faceAssets?.headMesh?.url)void loadApprovedFace(state.faceAssets.headMesh.url);
+        const state=window.rbWorldState,w=canvas.clientWidth||640,h=canvas.clientHeight||360,dpr=Math.min(window.devicePixelRatio||1,1.75);if(state?.faceAssets?.headMesh?.url)void loadApprovedFace(state.faceAssets.headMesh.url);if(state?.faceAssets?.baseColor?.url)void loadApprovedFaceTexture(state.faceAssets.baseColor.url);
         if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
         gl.viewport(0,0,canvas.width,canvas.height);gl.enable(gl.DEPTH_TEST);gl.clearColor(.025,.055,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         if(state?.active){
