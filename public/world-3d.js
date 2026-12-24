@@ -40,7 +40,7 @@ if (canvas && fallback) {
       function model(x,y,z,sx,sy,sz){const m=identity();m[0]=sx;m[5]=sy;m[10]=sz;m[12]=x;m[13]=y;m[14]=z;return m}
       function cube(vp,x,y,z,sx,sy,sz,color){gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,y,z,sx,sy,sz)));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36)}
       const C={ground:[.035,.09,.13,1],building:[.10,.27,.36,1],glass:[.13,.43,.52,1],player:[.36,.93,.82,1],head:[.88,.98,.96,1],other:[.57,.48,.94,1],live:[.96,.68,.22,1],line:[.13,.24,.30,1]};
-      function humanoid(vp,x,z,color,headColor,time,motion,yaw=0){
+      function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false){
         const moving=motion==="walking"||motion==="running";
         const speed=motion==="running"?13:7;
         const phase=moving?time*speed:0;
@@ -48,7 +48,7 @@ if (canvas && fallback) {
         const bob=moving?Math.abs(Math.cos(phase))*.055:0;
         const sway=moving?Math.sin(phase)*.045:0;
         cube(vp,x,.86+bob,z,.52,1.02,.30,color);
-        if(!(x===Number(window.rbWorldState?.position?.x||0)&&z===Number(window.rbWorldState?.position?.y||0)&&drawFaceHead(vp,x, z)))cube(vp,x,1.66+bob,z,.42,.42,.42,headColor);
+        if(!(isOwn&&drawFaceHead(vp,x,z)))cube(vp,x,1.66+bob,z,.42,.42,.42,headColor);
         cube(vp,x-.34,.94+bob,z+sway,.18,.78,.20,color);
         cube(vp,x+.34,.94+bob,z-sway,.18,.78,.20,color);
         cube(vp,x-.16,.30+bob,z+swing,.19,.58,.22,color);
@@ -86,15 +86,15 @@ if (canvas && fallback) {
           }
           const positionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,positions,gl.STATIC_DRAW);
           let indexBuffer=null;if(indices){indexBuffer=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);}
-          loadedFaceMesh={positionBuffer,indexBuffer,count:indices?indices.length:accessor.count, indexed:!!indices};
+          loadedFaceMesh={positionBuffer,indexBuffer,count:indices?indices.length:accessor.count,indexType:gl.UNSIGNED_INT,indexed:!!indices};
         }catch(error){console.warn("REALITY BRIDGE: no se pudo cargar la malla facial aprobada; se conserva la cabeza provisional.",error);requestedFaceUrl=null;}
       }
       function drawFaceHead(vp,x,z){
         if(!loadedFaceMesh)return false;
         gl.bindBuffer(gl.ARRAY_BUFFER,loadedFaceMesh.positionBuffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
         if(loadedFaceMesh.indexed)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,loadedFaceMesh.indexBuffer);
-        gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,1.66,z,.42,.42,.42)));gl.uniform4fv(colorLocation,[.86,.72,.65,1]);
-        if(loadedFaceMesh.indexed)gl.drawElements(gl.TRIANGLES,loadedFaceMesh.count,gl.UNSIGNED_INT,0);else gl.drawArrays(gl.TRIANGLES,0,loadedFaceMesh.count);
+        gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,1.66,z,1,1,1)));gl.uniform4fv(colorLocation,[.86,.72,.65,1]);
+        if(loadedFaceMesh.indexed){const uintExt=gl.getExtension("OES_element_index_uint");if(loadedFaceMesh.indexType===gl.UNSIGNED_INT&&!uintExt)throw new Error("face_mesh_uint_indices_unsupported");gl.drawElements(gl.TRIANGLES,loadedFaceMesh.count,loadedFaceMesh.indexType,0);}else gl.drawArrays(gl.TRIANGLES,0,loadedFaceMesh.count);
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);return true;
       }
       function render(){
@@ -110,7 +110,7 @@ if (canvas && fallback) {
           const now=performance.now()/1000;
           (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary")});
           const q=state.rotation||{x:0,y:0,z:0,w:1},yaw=2*Math.atan2(Number(q.y)||0,Number(q.w)||1);
-          humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw);
+          humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw,true);
           cube(vp,px+Math.sin(yaw)*.58,1.05,pz-Math.cos(yaw)*.58,.22,.22,.22,C.head);
         }else{
           const vp=multiply(perspective(Math.PI/3,canvas.width/canvas.height,.1,100),lookAt([18,16,24],[0,0,0],[0,1,0]));
