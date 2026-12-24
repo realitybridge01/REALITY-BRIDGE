@@ -33,6 +33,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  const l=lease.rows[0];if(!l||new Date(l.expires_at).getTime()<=Date.now()||l.control_mode!==input.mode)throw new Error("spatial_control_lease_required");
  if(Number(m.movement_sequence)!==input.expectedSequence)throw new Error("spatial_version_conflict");
  let x=Number(m.spatial_x),y=Number(m.spatial_y),z=Number(m.spatial_z),accuracy:number|null=null;
+ let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number}>=[];
  if(input.mode==="remote"){
   if(!input.position)throw new Error("position_required");
   x=input.position.x;y=input.position.y;z=input.position.z;
@@ -50,7 +51,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    bodies.rows.map(body=>({id:body.id,position:{x:Number(body.spatial_x),y:Number(body.spatial_y),z:Number(body.spatial_z)}})),
    m.id,
   );
-  x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;
+  x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;bodyContacts=resolved.contacts;
   for(const contact of resolved.contacts){
    await db.query(
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
@@ -89,7 +90,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  await db.query("UPDATE rb_spatial_control_leases SET expires_at=now()+interval '90 seconds' WHERE membership_id=$1",[m.id]);
  await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'presence.moved',$4::jsonb)",[worldId,m.id,identityId,JSON.stringify({mode:input.mode,sequence:Number(updated.rows[0].movement_sequence),position:{x,y,z},accuracyM:accuracy,motionState:input.motionState??"unknown"})]);
  await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"spatial.presence.updated",outcome:"success",source:"spatial-engine",metadata:{worldId,membershipId:m.id,mode:input.mode,sequence:Number(updated.rows[0].movement_sequence)}});
- await db.query("COMMIT");return {...map(updated.rows[0]),contacts:input.mode==="remote"?[]:[]};
+ await db.query("COMMIT");return {...map(updated.rows[0]),contacts:bodyContacts};
  }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
 export async function getNearbyPresence(worldId:string,identityId:string,radiusMeters:number){
  const world=await getDatabasePool().query<{visibility:string;owner_identity_id:string}>(`SELECT visibility,owner_identity_id FROM rb_worlds WHERE id=$1 AND lifecycle_state='published'`,[worldId]);
