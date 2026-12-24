@@ -12,8 +12,8 @@ function insidePolygon(x:number,y:number,coordinates:unknown):boolean{
  }
  return inside;
 }
-interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;spatial_updated_at:Date;}
-const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,spatial_updated_at`;
+interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
+const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
 function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
 export async function claimSpatialControl(worldId:string,identityId:string,sessionId:string,mode:PresenceMode){
  const db=await getDatabasePool().connect();try{await db.query("BEGIN");
@@ -60,10 +60,12 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   x=local.x;y=local.y;z=input.gps.altitude??0;accuracy=input.gps.accuracyM;
   const zones=await db.query<{geometry:Record<string,unknown>}>(`SELECT geometry FROM rb_spatial_safety_zones WHERE world_id=$1 AND active=true AND safety_level='restricted'`,[worldId]);
   for(const zone of zones.rows){const geometry=zone.geometry;if(geometry.type==="Polygon"&&insidePolygon(x,y,geometry.coordinates))throw new Error("physical_safety_block");}
-  const previous=new Date(m.spatial_updated_at).getTime(),now=Date.now(),elapsed=Math.max((now-previous)/1000,1);
-  const distance=Math.hypot(x-Number(m.spatial_x),y-Number(m.spatial_y),z-Number(m.spatial_z));
-  const maxSpeed=input.motionState==="running"?6:input.motionState==="walking"?3.2:1.8;
-  if(distance/elapsed>maxSpeed+Math.max(0,accuracy??0)/elapsed)throw new Error("physical_safety_block");
+  if(m.presence_mode==="physical"&&m.position_accuracy_m!==null){
+   const previous=new Date(m.spatial_updated_at).getTime(),now=Date.now(),elapsed=Math.max((now-previous)/1000,1);
+   const distance=Math.hypot(x-Number(m.spatial_x),y-Number(m.spatial_y),z-Number(m.spatial_z));
+   const maxSpeed=input.motionState==="running"?6:input.motionState==="walking"?3.2:1.8;
+   if(distance/elapsed>maxSpeed+Math.max(0,accuracy??0)/elapsed)throw new Error("physical_safety_block");
+  }
  }
  if(input.mode==="spectator"){x=Number(m.spatial_x);y=Number(m.spatial_y);z=Number(m.spatial_z);}
  const rot=input.rotation??{x:Number(m.rotation_x),y:Number(m.rotation_y),z:Number(m.rotation_z),w:Number(m.rotation_w)};
