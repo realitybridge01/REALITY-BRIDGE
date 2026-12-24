@@ -395,7 +395,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(!valid.valid)return json(res,400,{error:"spatial_update_invalid",details:valid.errors});
         try{const presence=await updateSpatialPresence(id,session.identityId,session.sessionId,valid.value);void broadcastWorldPresence(id);void broadcastWorldContacts(id,session.identityId,(presence.contacts||[]) as WorldBodyContact[]);return json(res,200,{presence});}
         catch(error){const code=error instanceof Error?error.message:"spatial_update_rejected";
-          return json(res,code==="spatial_version_conflict"?409:code==="physical_safety_block"?403:409,{error:code});}
+          return json(res,code==="body_recovery_in_progress"?423:code==="spatial_version_conflict"?409:code==="physical_safety_block"?403:409,{error:code});}
       }
       if(req.method==="POST"&&action==="publish"||req.method==="POST"&&action==="maintenance"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
