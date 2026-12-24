@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {evaluateMobilitySafety} from "../src/engines/spatial/mobility-safety.js";
-const base={mode:"physical" as const,motion:"stationary" as const,accuracyM:5,sampleAgeMs:1000,inRestrictedZone:false,inCautionZone:false};
+const base={mode:"physical",motion:"stationary",accuracyM:5,sampleAgeMs:1000,inRestrictedZone:false,inCautionZone:false};
 test("remote presence is not constrained by physical mobility policy",()=>{assert.equal(evaluateMobilitySafety({...base,mode:"remote"}).interaction,"normal");});
 test("pedestrian motion switches to low-distraction mode",()=>{const d=evaluateMobilitySafety({...base,motion:"walking"});assert.equal(d.tier,"caution");assert.equal(d.interaction,"low_distraction");});
 test("caution geofence preserves movement but reduces screen interaction",()=>{const d=evaluateMobilitySafety({...base,inCautionZone:true});assert.equal(d.movement,"allow");assert.equal(d.interaction,"low_distraction");});
