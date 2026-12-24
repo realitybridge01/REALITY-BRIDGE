@@ -39,6 +39,16 @@ if (canvas && fallback) {
       function lookAt(eye,center,up){const z=norm([eye[0]-center[0],eye[1]-center[1],eye[2]-center[2]]),x=norm(cross(up,z)),y=cross(z,x),o=identity();o[0]=x[0];o[1]=y[0];o[2]=z[0];o[4]=x[1];o[5]=y[1];o[6]=z[1];o[8]=x[2];o[9]=y[2];o[10]=z[2];o[12]=-dot(x,eye);o[13]=-dot(y,eye);o[14]=-dot(z,eye);return o}
       function model(x,y,z,sx,sy,sz){const m=identity();m[0]=sx;m[5]=sy;m[10]=sz;m[12]=x;m[13]=y;m[14]=z;return m}
       function cube(vp,x,y,z,sx,sy,sz,color){gl.uniform1i(useTextureLocation,0);gl.uniform1i(useNormalMapLocation,0);gl.uniform1i(useRoughnessMapLocation,0);gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);gl.disableVertexAttribArray(normalLocation);gl.vertexAttrib3f(normalLocation,0,1,0);gl.disableVertexAttribArray(tangentLocation);gl.vertexAttrib4f(tangentLocation,1,0,0,1);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,model(x,y,z,sx,sy,sz)));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36)}
+      function cubeTilt(vp,x,y,z,sx,sy,sz,color,angle){
+        gl.uniform1i(useTextureLocation,0);gl.uniform1i(useNormalMapLocation,0);gl.uniform1i(useRoughnessMapLocation,0);
+        gl.disableVertexAttribArray(uvLocation);gl.vertexAttrib2f(uvLocation,0,0);
+        gl.disableVertexAttribArray(normalLocation);gl.vertexAttrib3f(normalLocation,0,1,0);
+        gl.disableVertexAttribArray(tangentLocation);gl.vertexAttrib4f(tangentLocation,1,0,0,1);
+        const m=identity(),co=Math.cos(angle),si=Math.sin(angle);
+        m[0]=co*sx;m[1]=si*sx;m[4]=-si*sy;m[5]=co*sy;m[10]=sz;m[12]=x;m[13]=y;m[14]=z;
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+        gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,m));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36);
+      }
       const C={ground:[.035,.09,.13,1],building:[.10,.27,.36,1],glass:[.13,.43,.52,1],player:[.36,.93,.82,1],head:[.88,.98,.96,1],other:[.57,.48,.94,1],live:[.96,.68,.22,1],line:[.13,.24,.30,1]};
       function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null){
         const moving=motion==="walking"||motion==="running";
@@ -57,11 +67,14 @@ if (canvas && fallback) {
         const ix=Number(reaction?.impulse?.x)||nx,iz=Number(reaction?.impulse?.y)||nz;
         const rx=recoil*nx*.19+balanceEnvelope*ix*.12,rz=recoil*nz*.19+balanceEnvelope*iz*.12;
         const shoulderBias=recoil*(nx-nz)*.10+balanceEnvelope*(ix-iz)*.12,headLag=recoil*.045+balanceEnvelope*.08;
+        const fallDirection=Math.abs(ix)>.04?Math.sign(ix):Math.sign(nx||1);
+        const torsoTilt=Math.max(-1.18,Math.min(1.18,-ix*.30*balanceEnvelope-fallDirection*fallAmount*1.12));
+        const headTilt=-torsoTilt*.48,armTilt=torsoTilt*.72;
         const torsoY=.86+bob-fallAmount*.42,headY=1.66+bob-fallAmount*.82,armY=.94+bob-fallAmount*.28,legY=.30+bob-fallAmount*.10;
-        cube(vp,x+rx,torsoY,z+rz,.52,1.02-fallAmount*.30,.30,color);
-        if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cube(vp,x+rx-headLag*nx,headY,z+rz-headLag*nz,.42,.42,.42,headColor);
-        cube(vp,x-.34+rx+shoulderBias,armY,z+sway+rz-shoulderBias,.18,.78-fallAmount*.18,.20,color);
-        cube(vp,x+.34+rx-shoulderBias,armY,z-sway+rz+shoulderBias,.18,.78-fallAmount*.18,.20,color);
+        cubeTilt(vp,x+rx,torsoY,z+rz,.52,1.02-fallAmount*.30,.30,color,torsoTilt);
+        if(!(isOwn&&drawFaceHead(vp,x+rx-headLag*nx,z+rz-headLag*nz,state,time)))cubeTilt(vp,x+rx-headLag*nx,headY,z+rz-headLag*nz,.42,.42,.42,headColor,headTilt);
+        cubeTilt(vp,x-.34+rx+shoulderBias,armY,z+sway+rz-shoulderBias,.18,.78-fallAmount*.18,.20,color,armTilt);
+        cubeTilt(vp,x+.34+rx-shoulderBias,armY,z-sway+rz+shoulderBias,.18,.78-fallAmount*.18,.20,color,armTilt);
         cube(vp,x-.16+rx,legY+bob,z+swing+rz,.19,.58-fallAmount*.12,.22,color);
         cube(vp,x+.16+rx,legY+bob,z-swing+rz,.19,.58-fallAmount*.12,.22,color);
       }
