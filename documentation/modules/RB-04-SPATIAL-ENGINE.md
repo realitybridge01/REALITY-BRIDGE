@@ -123,3 +123,9 @@ Remote avatar movement now passes through a server-authoritative horizontal body
 The browser renderer now animates simple procedural humanoid primitives from each avatar's walking/running/stationary motion state. This is a movement visualization only: it is not yet a skeletal rig, animation asset pipeline, full rigid-body solver, articulated shoulder collision, ragdoll, or combat system. Physical-mode GPS presence is not treated as virtual body collision.
 
 The same-instance presence projection now preserves 0.25 m coordinate increments for virtual avatars so close-range rendering can represent body spacing. Collision candidates are limited to `remote` virtual memberships; physical LIVE presence is deliberately excluded from virtual body contact.
+
+
+### RB-04.4 — Difusión de contacto y reacción visual
+Después de resolver y persistir un contacto, el servidor emite un evento SSE `contact` a las sesiones activas del actor y de la contraparte exacta, siempre dentro de la misma instancia. La consulta de destinatarios relaciona `otherMembershipId` con la membresía concreta y no transmite la ubicación ni la identidad interna de la otra persona. La normal del contacto se invierte para la contraparte y la intensidad se normaliza a [0, 1]. El cliente usa ese evento para producir una breve reacción de retroceso en el cuerpo del avatar local; la animación es visual y no modifica la física autoritativa del servidor.
+
+**Límites:** solo reacciona el cliente que recibe el evento; no hay todavía animación articulada de hombros, respuesta de fuerza del cuerpo contrario, predicción de contacto ni combate. SSE es una entrega en tiempo real de mejor esfuerzo y no reemplaza persistencia ni reconciliación de estado. No se han ejecutado pruebas de navegador, compilación TypeScript ni pruebas multiusuario.
