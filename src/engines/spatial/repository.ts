@@ -32,6 +32,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[worldId]);
  const q=await db.query<MembershipRow>(`SELECT ${fields} FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE`,[worldId,identityId]);
  const m=q.rows[0];if(!m)throw new Error("active_world_membership_required");
+ await db.query("UPDATE rb_spatial_body_states s SET body_state=CASE WHEN s.body_state='recovering' THEN 'standing' ELSE 'recovering' END,balance=CASE WHEN s.body_state='recovering' THEN 1 ELSE GREATEST(s.balance,0.65) END,impulse_x=CASE WHEN s.body_state='recovering' THEN 0 ELSE s.impulse_x END,impulse_y=CASE WHEN s.body_state='recovering' THEN 0 ELSE s.impulse_y END,state_until=CASE WHEN s.body_state='recovering' THEN NULL ELSE now()+interval '600 milliseconds' END,updated_at=now() WHERE s.membership_id IN (SELECT id FROM rb_world_memberships WHERE world_id=$1 AND instance_id=$2 AND membership_state='active') AND s.state_until IS NOT NULL AND s.state_until<=now()",[worldId,m.instance_id]);
  const lease=await db.query(`SELECT control_mode,expires_at FROM rb_spatial_control_leases WHERE membership_id=$1 AND identity_id=$2 AND session_id=$3 FOR UPDATE`,[m.id,identityId,sessionId]);
  const l=lease.rows[0];if(!l||new Date(l.expires_at).getTime()<=Date.now()||l.control_mode!==input.mode)throw new Error("spatial_control_lease_required");
  if(Number(m.movement_sequence)!==input.expectedSequence)throw new Error("spatial_version_conflict");
