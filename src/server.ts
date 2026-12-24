@@ -807,6 +807,7 @@ const server = createServer((req, res) => {
   void route(req, res).catch(() => json(res, 500, { error: "internal_error" }));
 });
 
+let shuttingDown = false;
 let bodySimulationBusy=false;
 const bodySimulationTimer=setInterval(()=>{
  if(bodySimulationBusy||shuttingDown)return;
@@ -818,7 +819,6 @@ server.listen(port, host, () => {
   process.stdout.write(`REALITY BRIDGE API listening on http://${host}:${port}\n`);
 });
 
-let shuttingDown = false;
 function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
