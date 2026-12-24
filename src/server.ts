@@ -45,7 +45,7 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   }));
 }
 
-type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number };
+type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number; displacedPosition?: {x:number;y:number;z:number}; displacedMovementSequence?: number };
 async function broadcastWorldContacts(worldId: string, actorIdentityId: string, contacts: WorldBodyContact[]): Promise<void> {
   if (!contacts.length) return;
   const ids = [...new Set(contacts.map(contact => contact.otherMembershipId))];
@@ -69,7 +69,10 @@ async function broadcastWorldContacts(worldId: string, actorIdentityId: string, 
       if (!counterpart) continue;
       const payload = { otherAvatarId: isActor ? counterpart.other_avatar_id : counterpart.actor_avatar_id,
         kind: contact.kind, normal: isActor ? contact.normal : {x:-contact.normal.x,y:-contact.normal.y},
-        impact: Math.max(0,Math.min(1,contact.penetration/0.38)), occurredAt: new Date().toISOString() };
+        impact: Math.max(0,Math.min(1,contact.penetration/0.38)),
+        ...(!isActor && contact.displacedPosition && Number.isSafeInteger(contact.displacedMovementSequence)
+          ? {selfDisplaced:true,position:contact.displacedPosition,movementSequence:contact.displacedMovementSequence} : {}),
+        occurredAt: new Date().toISOString() };
       if (!stream.response.destroyed) stream.response.write(`event: contact\ndata: ${JSON.stringify(payload)}\n\n`);
     }
   }));
