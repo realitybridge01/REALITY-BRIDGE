@@ -40,7 +40,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number;displacedPosition?:{x:number;y:number;z:number};displacedMovementSequence?:number}>=[];
  if(input.mode==="remote"){
   if(!input.position)throw new Error("position_required");
-  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering"}>("SELECT body_state FROM rb_spatial_body_states WHERE membership_id=$1 AND state_until>now() FOR UPDATE",[m.id]);
+  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering"}>("SELECT body_state FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[m.id]);
   const limited=constrainBodyLocomotion(bodyState.rows[0]?.body_state??"standing",{x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},input.position,motionState);
   x=limited.position.x;y=limited.position.y;z=limited.position.z;motionState=limited.motionState;
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
