@@ -198,7 +198,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\\/v1\\/worlds\\/[0-9a-f-]{36}(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -209,7 +209,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
       try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
     }
-    const match=worldPath.match(/^\\/v1\\/worlds\\/([0-9a-f-]{36})(?:\\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i);
+    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|control|move|nearby|safety-zones|safety-status|mobility-signal))?$/i);
     if(match){
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
@@ -294,7 +294,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const socialPath=new URL(req.url??"/","http://localhost").pathname;
   if (socialPath === "/v1/social/profile" || socialPath === "/v1/social/relationships" ||
       socialPath === "/v1/social/groups" || socialPath === "/v1/social/conversations" ||
-      /^\\/v1\\/social\\/(relationships|groups|conversations)\\/[0-9a-f-]{36}(?:\\/(accept|reject|block|unblock|join|leave|messages))?$/i.test(socialPath)) {
+      /^\/v1\/social\/(relationships|groups|conversations)\/[0-9a-f-]{36}(?:\/(accept|reject|block|unblock|join|leave|messages))?$/i.test(socialPath)) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -314,8 +314,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try{return json(res,201,{relationship:await requestSocialRelationship(identityId,target)});}
       catch(error){const code=error instanceof Error?error.message:"relationship_request_failed";return json(res,code==="target_identity_not_found"?404:409,{error:code});}
     }
-    if(req.method==="POST"&&/^\\/v1\\/social\\/relationships\\/[0-9a-f-]{36}\\/(accept|reject|block|unblock)$/i.test(req.url??"")){
-      const m=(req.url??"").match(/^\\/v1\\/social\\/relationships\\/([0-9a-f-]{36})\\/(accept|reject|block|unblock)$/i)!;
+    if(req.method==="POST"&&/^\/v1\/social\/relationships\/[0-9a-f-]{36}\/(accept|reject|block|unblock)$/i.test(req.url??"")){
+      const m=(req.url??"").match(/^\/v1\/social\/relationships\/([0-9a-f-]{36})\/(accept|reject|block|unblock)$/i)!;
       try{return json(res,200,{relationship:await respondSocialRelationship(identityId,m[1],m[2] as "accept"|"reject"|"block"|"unblock")});}
       catch(error){const code=error instanceof Error?error.message:"relationship_action_failed";return json(res,code==="relationship_not_found"?404:403,{error:code});}
     }
@@ -325,7 +325,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const v=validateSocialGroup(body);if(!v.valid)return json(res,400,{error:"social_group_invalid",details:v.errors});
       return json(res,201,{group:await createSocialGroup(identityId,v.value)});
     }
-    const groupMatch=(req.url??"").match(/^\\/v1\\/social\\/groups\\/([0-9a-f-]{36})\\/(join|leave)$/i);
+    const groupMatch=(req.url??"").match(/^\/v1\/social\/groups\/([0-9a-f-]{36})\/(join|leave)$/i);
     if(req.method==="POST"&&groupMatch){
       try{if(groupMatch[2]==="join")return json(res,200,{joined:await joinSocialGroup(identityId,groupMatch[1])});
         return json(res,200,{left:await leaveSocialGroup(identityId,groupMatch[1])});}
@@ -339,7 +339,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try{return json(res,201,{conversation:await createDirectConversation(identityId,target)});}
       catch(error){const code=error instanceof Error?error.message:"conversation_creation_failed";return json(res,code==="direct_messages_not_allowed"||code==="relationship_blocked"?403:409,{error:code});}
     }
-    const messageMatch=socialPath.match(/^\\/v1\\/social\\/conversations\\/([0-9a-f-]{36})\\/messages$/i);
+    const messageMatch=socialPath.match(/^\/v1\/social\/conversations\/([0-9a-f-]{36})\/messages$/i);
     if(messageMatch&&req.method==="GET"){
       const url=new URL(req.url??"/","http://localhost"),before=url.searchParams.get("before")??undefined;
       if(before!==undefined&&!/^\\d{1,20}$/.test(before))return json(res,400,{error:"message_cursor_invalid"});
@@ -353,7 +353,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     return json(res,405,{error:"method_not_allowed"});
   }
-  if (req.url === "/v1/avatars" || /^\\/v1\\/avatars\\/[0-9a-f-]{36}(?:\\/(?:revisions|default|activate))?$/i.test(req.url ?? "")) {
+  if (req.url === "/v1/avatars" || /^\/v1\/avatars\/[0-9a-f-]{36}(?:\/(?:revisions|default|activate))?$/i.test(req.url ?? "")) {
     const authorization=req.headers.authorization;
     const token=typeof authorization==="string"&&authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -368,7 +368,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try{return json(res,201,{avatar:await createAvatar(validation.value,session.identityId)});}
       catch{return json(res,409,{error:"avatar_creation_conflict"});}
     }
-    const match=(req.url??"").match(/^\\/v1\\/avatars\\/([0-9a-f-]{36})(\\/(revisions|default|activate))?$/i);
+    const match=(req.url??"").match(/^\/v1\/avatars\/([0-9a-f-]{36})(\/(revisions|default|activate))?$/i);
     if(match&&req.method==="GET"&&match[2]==="revisions"){
       return json(res,200,{revisions:await listAvatarRevisions(match[1],session.identityId)});
     }
@@ -435,7 +435,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     return json(res, 405, { error: "method_not_allowed" });
   }
-  if (req.url === "/v1/identity/devices" || /^\\/v1\\/identity\\/devices\\/[0-9a-f-]{36}$/i.test(req.url ?? "")) {
+  if (req.url === "/v1/identity/devices" || /^\/v1\/identity\/devices\/[0-9a-f-]{36}$/i.test(req.url ?? "")) {
     const allowed = await consumeLoginAttempt(`device:${req.method}:${req.url}`, req.socket.remoteAddress ?? "unknown");
     if (!allowed) return json(res, 429, { error: "rate_limited" });
     const authorization = req.headers.authorization;
@@ -451,7 +451,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try { return json(res, 201, { device: await registerIdentityDevice(session.identityId, session.sessionId, body) }); }
       catch { return json(res, 400, { error: "device_registration_failed" }); }
     }
-    const match = req.method === "DELETE" ? (req.url ?? "").match(/^\\/v1\\/identity\\/devices\\/([0-9a-f-]{36})$/i) : null;
+    const match = req.method === "DELETE" ? (req.url ?? "").match(/^\/v1\/identity\/devices\/([0-9a-f-]{36})$/i) : null;
     if (match) {
       const revoked = await revokeIdentityDevice(session.identityId, match[1]);
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: "device_not_found" });
