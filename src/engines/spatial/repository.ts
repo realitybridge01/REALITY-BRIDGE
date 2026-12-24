@@ -1,0 +1,75 @@
+import type {QueryResultRow} from "pg";
+import {getDatabasePool} from "../../system/database.js";
+import {appendAuditEventInTransaction} from "../audit/repository.js";
+import {gpsToLocalMeters,type PresenceMode,type SpatialUpdateInput} from "./types.js";
+interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;spatial_updated_at:Date;}
+const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,spatial_updated_at`;
+function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
+export async function claimSpatialControl(worldId:string,identityId:string,sessionId:string,mode:PresenceMode){
+ const db=await getDatabasePool().connect();try{await db.query("BEGIN");
+ const membership=await db.query<MembershipRow>(`SELECT ${fields} FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE`,[worldId,identityId]);
+ const m=membership.rows[0];if(!m)throw new Error("active_world_membership_required");
+ const session=await db.query("SELECT id FROM rb_identity_sessions WHERE id=$1 AND identity_id=$2 AND revoked_at IS NULL AND expires_at>now() FOR SHARE",[sessionId,identityId]);
+ if(!session.rows[0])throw new Error("active_session_required");
+ const lease=await db.query(`SELECT session_id,expires_at FROM rb_spatial_control_leases WHERE membership_id=$1 FOR UPDATE`,[m.id]);
+ const current=lease.rows[0];
+ if(current&&new Date(current.expires_at).getTime()>Date.now()&&current.session_id!==sessionId)throw new Error("spatial_control_held_by_another_session");
+ await db.query(`INSERT INTO rb_spatial_control_leases(membership_id,identity_id,session_id,control_mode,issued_at,expires_at)
+ VALUES($1,$2,$3,$4,now(),now()+interval '90 seconds')
+ ON CONFLICT(membership_id) DO UPDATE SET identity_id=EXCLUDED.identity_id,session_id=EXCLUDED.session_id,
+ control_mode=EXCLUDED.control_mode,issued_at=now(),expires_at=now()+interval '90 seconds'`,[m.id,identityId,sessionId,mode]);
+ await db.query("UPDATE rb_world_memberships SET presence_mode=$2 WHERE id=$1",[m.id,mode]);
+ await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'control.claimed',$4::jsonb)",[worldId,m.id,identityId,JSON.stringify({mode,sessionId})]);
+ await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"spatial.control.claimed",outcome:"success",source:"spatial-engine",metadata:{worldId,membershipId:m.id,mode}});
+ await db.query("COMMIT");return{membershipId:m.id,mode,leaseSeconds:90,expiresAt:new Date(Date.now()+90000).toISOString()};
+ }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
+export async function updateSpatialPresence(worldId:string,identityId:string,sessionId:string,input:SpatialUpdateInput){
+ const db=await getDatabasePool().connect();try{await db.query("BEGIN");
+ const q=await db.query<MembershipRow>(`SELECT ${fields} FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE`,[worldId,identityId]);
+ const m=q.rows[0];if(!m)throw new Error("active_world_membership_required");
+ const lease=await db.query(`SELECT control_mode,expires_at FROM rb_spatial_control_leases WHERE membership_id=$1 AND identity_id=$2 AND session_id=$3 FOR UPDATE`,[m.id,identityId,sessionId]);
+ const l=lease.rows[0];if(!l||new Date(l.expires_at).getTime()<=Date.now()||l.control_mode!==input.mode)throw new Error("spatial_control_lease_required");
+ if(Number(m.movement_sequence)!==input.expectedSequence)throw new Error("spatial_version_conflict");
+ let x=Number(m.spatial_x),y=Number(m.spatial_y),z=Number(m.spatial_z),accuracy:number|null=null;
+ if(input.mode==="remote"){
+  if(!input.position)throw new Error("position_required");
+  x=input.position.x;y=input.position.y;z=input.position.z;
+  if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
+ }else if(input.mode==="physical"){
+  if(!input.gps)throw new Error("gps_required");
+  if(input.gps.accuracyM>25)throw new Error("physical_safety_block");
+  if(input.motionState==="vehicle")throw new Error("physical_safety_block");
+  const world=await db.query<{spatial_config:Record<string,unknown>}>(`SELECT spatial_config FROM rb_worlds WHERE id=$1 AND lifecycle_state='published'`,[worldId]);
+  const config=world.rows[0]?.spatial_config??{},origin=config.origin;
+  if(!origin||typeof origin!=="object"||typeof (origin as Record<string,unknown>).latitude!=="number"||typeof (origin as Record<string,unknown>).longitude!=="number")throw new Error("world_geospatial_origin_required");
+  const local=gpsToLocalMeters(input.gps.latitude,input.gps.longitude,(origin as {latitude:number}).latitude,(origin as {longitude:number}).longitude);
+  x=local.x;y=local.y;z=input.gps.altitude??0;accuracy=input.gps.accuracyM;
+  const previous=new Date(m.spatial_updated_at).getTime(),now=Date.now(),elapsed=Math.max((now-previous)/1000,1);
+  const distance=Math.hypot(x-Number(m.spatial_x),y-Number(m.spatial_y),z-Number(m.spatial_z));
+  const maxSpeed=input.motionState==="running"?6:input.motionState==="walking"?3.2:1.8;
+  if(distance/elapsed>maxSpeed+Math.max(0,accuracy??0)/elapsed)throw new Error("physical_safety_block");
+ }
+ if(input.mode==="spectator"){x=Number(m.spatial_x);y=Number(m.spatial_y);z=Number(m.spatial_z);}
+ const rot=input.rotation??{x:Number(m.rotation_x),y:Number(m.rotation_y),z:Number(m.rotation_z),w:Number(m.rotation_w)};
+ const updated=await db.query<MembershipRow>(`UPDATE rb_world_memberships SET presence_mode=$2,spatial_x=$3,spatial_y=$4,spatial_z=$5,
+ rotation_x=$6,rotation_y=$7,rotation_z=$8,rotation_w=$9,position_accuracy_m=$10,motion_state=$11,
+ movement_sequence=movement_sequence+1,spatial_updated_at=now(),last_seen_at=now()
+ WHERE id=$1 AND movement_sequence=$12 RETURNING ${fields}`,[m.id,input.mode,x,y,z,rot.x,rot.y,rot.z,rot.w,accuracy,input.motionState??"unknown",input.expectedSequence]);
+ if(!updated.rows[0])throw new Error("spatial_version_conflict");
+ await db.query("UPDATE rb_spatial_control_leases SET expires_at=now()+interval '90 seconds' WHERE membership_id=$1",[m.id]);
+ await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'presence.moved',$4::jsonb)",[worldId,m.id,identityId,JSON.stringify({mode:input.mode,sequence:Number(updated.rows[0].movement_sequence),position:{x,y,z},accuracyM:accuracy,motionState:input.motionState??"unknown"})]);
+ await appendAuditEventInTransaction(db,{actorIdentityId:identityId,subjectIdentityId:identityId,eventType:"spatial.presence.updated",outcome:"success",source:"spatial-engine",metadata:{worldId,membershipId:m.id,mode:input.mode,sequence:Number(updated.rows[0].movement_sequence)}});
+ await db.query("COMMIT");return map(updated.rows[0]);
+ }catch(e){try{await db.query("ROLLBACK");}catch{}throw e;}finally{db.release();}}
+export async function getNearbyPresence(worldId:string,identityId:string,radiusMeters:number){
+ const world=await getDatabasePool().query<{visibility:string;owner_identity_id:string}>(`SELECT visibility,owner_identity_id FROM rb_worlds WHERE id=$1 AND lifecycle_state='published'`,[worldId]);
+ const w=world.rows[0];if(!w||(w.visibility!=="public"&&w.owner_identity_id!==identityId))throw new Error("world_not_available");
+ const own=await getDatabasePool().query<{spatial_x:number;spatial_y:number;instance_id:string}>(`SELECT spatial_x,spatial_y,instance_id FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active'`,[worldId,identityId]);
+ const origin=own.rows[0];if(!origin)throw new Error("active_world_membership_required");
+ const q=await getDatabasePool().query(`SELECT id,identity_id,avatar_id,instance_id,spatial_x,spatial_y,spatial_z,presence_mode,motion_state,spatial_updated_at
+ FROM rb_world_memberships WHERE world_id=$1 AND instance_id=$2 AND membership_state='active'
+ AND abs(spatial_x-$3)<= $4 AND abs(spatial_y-$5)<= $4
+ AND ((spatial_x-$3)*(spatial_x-$3)+(spatial_y-$5)*(spatial_y-$5)) <= $4*$4
+ ORDER BY spatial_updated_at DESC LIMIT 200`,[worldId,origin.instance_id,origin.spatial_x,origin.spatial_y,radiusMeters]);
+ return q.rows;
+}
