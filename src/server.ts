@@ -60,6 +60,16 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     return;
   }
+  if (req.method === "GET" && req.url === "/world-3d.js") {
+    try {
+      const script = await readFile(new URL("../public/world-3d.js", import.meta.url), "utf8");
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" });
+      res.end(script);
+    } catch {
+      json(res, 503, { error: "world_renderer_unavailable" });
+    }
+    return;
+  }
   if (req.method === "GET" && req.url === "/health/live") {
     return json(res, 200, livenessPayload());
   }
