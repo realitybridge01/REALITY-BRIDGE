@@ -78,7 +78,8 @@ if (canvas && fallback) {
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
         gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,m));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36);
       }
-      function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null){
+      const gaitFootLocks=new Map();
+      function humanoid(vp,x,z,color,headColor,time,motion,yaw=0,isOwn=false,state=null,avatarKey="anonymous") {
         const moving=motion==="walking"||motion==="running";
         const speed=motion==="running"?13:7;
         const phase=moving?time*speed:0;
@@ -119,8 +120,14 @@ if (canvas && fallback) {
           const hip={x:x+side*.14+rx+comShiftX,y:hipY,z:z+rz+comShiftZ};
           const gaitPhase=phase+(side===1?Math.PI:0),stride=moving?Math.sin(gaitPhase):0,lift=moving?Math.max(0,Math.cos(gaitPhase))*.13:0;
           const planted=moving&&Math.cos(gaitPhase)<0;
+          const lockKey=String(avatarKey)+":"+(side===1?"left":"right");
+          let lock=gaitFootLocks.get(lockKey);
+          if(!lock){lock={planted:false,x:0,z:0,lastSeen:time};gaitFootLocks.set(lockKey,lock);}
           const foot={x:x+side*.14+rx+comShiftX+stride*.24,y:.055+lift,z:z+rz+comShiftZ+.12+stride*.10};
-          if(planted){foot.x=x+side*.14+rx+comShiftX+Math.sign(stride||1)*.24;foot.y=.055;foot.z=z+rz+comShiftZ+.12+Math.sign(stride||1)*.10;}
+          if(planted&&!lock.planted){lock.x=x+side*.14+rx+comShiftX+Math.sign(stride||1)*.24;lock.z=z+rz+comShiftZ+.12+Math.sign(stride||1)*.10;}
+          if(planted){foot.x=lock.x;foot.y=.055;foot.z=lock.z;}
+          lock.planted=planted;lock.lastSeen=time;
+          if(!moving){lock.planted=false;}
           const ankle={x:foot.x,y:Math.max(.075,foot.y+.04),z:foot.z-.10};
           const knee=solveTwoBone(hip,ankle,.31,.30,[0,0,side*.9]);
           bone(vp,hip,knee,.16,.19,color);bone(vp,knee,ankle,.135,.16,color);bone(vp,ankle,foot,.105,.12,color);
@@ -260,9 +267,10 @@ if (canvas && fallback) {
           for(let k=-8;k<=8;k++){cube(vp,px+k*5,-.025,pz,.035,.025,90,C.line);cube(vp,px,-.024,pz+k*5,90,.025,.035,C.line)}
           for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){if((i+j)%2!==0)continue;const bx=px+i*13+6.5,bz=pz+j*13+6.5,hb=3+(Math.abs(i*7+j*11)%5)*1.5;cube(vp,bx,hb/2,bz,5,hb,5,C.building);cube(vp,bx,hb*.66,bz+2.53,2.8,.45,.08,C.glass)}
           const now=performance.now()/1000;
-          (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",0,false,{contactReaction:a.contactReaction||null})});
+          if(gaitFootLocks.size>256){for(const [key,lock] of gaitFootLocks){if(now-lock.lastSeen>8)gaitFootLocks.delete(key);if(gaitFootLocks.size<=192)break;}}
+          (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;humanoid(vp,ax,az,col,C.head,now,a.motionState||"stationary",0,false,{contactReaction:a.contactReaction||null},a.avatarId||a.id||("near:"+ax+":"+az))});
           const q=state.rotation||{x:0,y:0,z:0,w:1},yaw=2*Math.atan2(Number(q.y)||0,Number(q.w)||1);
-          humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw,true,state);
+          humanoid(vp,px,pz,C.player,C.head,now,state.motionState||"stationary",yaw,true,state,state.avatar?.id||state.avatarId||"self");
           cube(vp,px+Math.sin(yaw)*.58,1.05,pz-Math.cos(yaw)*.58,.22,.22,.22,C.head);
         }else{
           const vp=multiply(perspective(Math.PI/3,canvas.width/canvas.height,.1,100),lookAt([18,16,24],[0,0,0],[0,1,0]));
