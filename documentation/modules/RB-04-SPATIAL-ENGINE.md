@@ -59,3 +59,21 @@ Authenticated API:
 - `POST /v1/worlds/:id/safety-zones` creates a zone; only the world owner may create one. Body: `{"zoneKey":"school-campus","safetyLevel":"restricted","geometry":{"type":"Polygon","coordinates":[[[0,0],[0,100],[100,100],[100,0],[0,0]]]}}`.
 
 The geofence engine is a defensive layer, not a guarantee of safety or a substitute for authoritative road, rail, water, private-property and emergency-service datasets. Public launch requires operator-reviewed data provenance, update cadence, test coverage for polygon boundaries and field validation.
+ 
+## RB-04.3 — Physical Safety & Mobility Intelligence
+
+The server-side mobility policy is deterministic and conservative. It returns one of four tiers:
+- `safe`: normal interaction for remote/spectator presence or a fresh, precise stationary physical sample.
+- `caution`: low-distraction interaction for walking/running, unclassified motion, or an operator-defined caution geofence.
+- `degraded`: pause physical movement and suspend screen interaction when GPS is stale (>15 s), precision is absent/worse than 25 m, or the client reports vehicle motion.
+- `restricted`: stop physical movement and suspend screen interaction inside an active restricted geofence.
+
+Authenticated endpoint: `GET /v1/worlds/:id/safety-status`. It evaluates the user's active membership, most recent server timestamp, reported motion state, GPS accuracy and operator geofences. The response includes `tier`, `interaction`, `movement` and machine-readable `reasons`.
+
+Client contract:
+- `normal`: ordinary world controls.
+- `low_distraction`: hide text-heavy/gameplay controls; use optional audio/haptic cues only where the device and user permit them.
+- `suspend_screen`: disable screen-dependent gameplay and request the user to stop safely before resuming.
+- `pause` / `stop`: freeze physical avatar updates; never extrapolate through missing GPS.
+
+Motion labels remain advisory. GPS alone cannot reliably distinguish a pedestrian from a passenger in a vehicle, and this engine does not yet integrate Android Activity Recognition, Apple Core Motion, road/rail datasets, crossing detection, or device haptics/audio. A caution geofence is only as trustworthy as its operator-supplied geometry. This is a conservative interaction policy, not a certified pedestrian-safety system or emergency service.
