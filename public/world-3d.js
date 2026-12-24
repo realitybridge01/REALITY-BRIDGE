@@ -50,6 +50,16 @@ if (canvas && fallback) {
         gl.uniformMatrix4fv(mvpLocation,false,multiply(vp,m));gl.uniform4fv(colorLocation,color);gl.drawArrays(gl.TRIANGLES,0,36);
       }
       const C={ground:[.035,.09,.13,1],building:[.10,.27,.36,1],glass:[.13,.43,.52,1],player:[.36,.93,.82,1],head:[.88,.98,.96,1],other:[.57,.48,.94,1],live:[.96,.68,.22,1],line:[.13,.24,.30,1]};
+      function solveTwoBone(root,target,upperLength,lowerLength,bendHint){
+        const sub=(a,b)=>[a.x-b.x,a.y-b.y,a.z-b.z],add=(a,v)=>({x:a.x+v[0],y:a.y+v[1],z:a.z+v[2]}),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],unit=v=>{const n=Math.hypot(...v)||1;return v.map(q=>q/n);};
+        const delta=sub(target,root),rawDistance=Math.hypot(...delta);
+        if(rawDistance<1e-5)return {x:root.x,y:root.y-upperLength,z:root.z};
+        const minDistance=Math.abs(upperLength-lowerLength)+.001,maxDistance=upperLength+lowerLength-.001,distance=Math.max(minDistance,Math.min(maxDistance,rawDistance));
+        const axis=unit(delta),along=(upperLength*upperLength-lowerLength*lowerLength+distance*distance)/(2*distance),height=Math.sqrt(Math.max(0,upperLength*upperLength-along*along));
+        const projection=dot(bendHint,axis),projected=bendHint.map((v,i)=>v-projection*axis[i]);
+        let bend=unit(projected);if(Math.hypot(...projected)<1e-5){const fallback=Math.abs(axis[1])<.9?[0,1,0]:[0,0,1];bend=unit([fallback[1]*axis[2]-fallback[2]*axis[1],fallback[2]*axis[0]-fallback[0]*axis[2],fallback[0]*axis[1]-fallback[1]*axis[0]]);}
+        return add(root,axis.map((v,i)=>v*along+bend[i]*height));
+      }
       function bone(vp,a,b,width,depth,color){
         const direction=[b.x-a.x,b.y-a.y,b.z-a.z],length=Math.hypot(...direction);
         if(length<.001)return;
@@ -100,9 +110,12 @@ if (canvas && fallback) {
           bone(vp,shoulder,elbow,.145,.17,color);bone(vp,elbow,wrist,.125,.145,color);
           cube(vp,elbow.x,elbow.y,elbow.z,.15,.15,.16,color);
           const hip={x:x+side*.14+rx,y:hipY,z:z+rz};
-          const knee={x:hip.x+side*(swing*.55)+stepX*side,y:hipY-.29+fallAmount*.06,z:hip.z+swing*side*.42+stepZ*side};
-          const ankle={x:knee.x+stepX*side*.35,y:Math.max(.075,knee.y-.28+fallAmount*.05),z:knee.z-swing*side*.22};
-          const foot={x:ankle.x+stepX*side*.25,y:.055,z:ankle.z+.12};
+          const gaitPhase=phase+(side===1?Math.PI:0),stride=moving?Math.sin(gaitPhase):0,lift=moving?Math.max(0,Math.cos(gaitPhase))*.13:0;
+          const planted=moving&&Math.cos(gaitPhase)<0;
+          const foot={x:x+side*.14+rx+stride*.24,y:.055+lift,z:z+rz+.12+stride*.10};
+          if(planted){foot.x=x+side*.14+rx+Math.sign(stride||1)*.24;foot.y=.055;foot.z=z+rz+.12+Math.sign(stride||1)*.10;}
+          const ankle={x:foot.x,y:Math.max(.075,foot.y+.04),z:foot.z-.10};
+          const knee=solveTwoBone(hip,ankle,.31,.30,[0,0,side*.9]);
           bone(vp,hip,knee,.16,.19,color);bone(vp,knee,ankle,.135,.16,color);bone(vp,ankle,foot,.105,.12,color);
           cube(vp,knee.x,knee.y,knee.z,.17,.17,.18,color);
           cube(vp,ankle.x,ankle.y,ankle.z,.13,.13,.14,color);
