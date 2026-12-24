@@ -55,6 +55,48 @@ export class SupabasePrivateFaceObjectStorage implements PrivateFaceObjectStorag
     }
   }
 
+  async getPrivate(key: string, maxBytes = 100 * 1024 * 1024): Promise<Uint8Array> {
+    if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 100 * 1024 * 1024 ||
+        !key || key.startsWith("/") || key.split("/").some(part => !part || part === "." || part === "..")) {
+      throw new Error("private_face_object_key_invalid");
+    }
+    const { url, serviceKey, bucket } = config();
+    await this.assertPrivateBucket(url, serviceKey, bucket);
+    const response = await fetch(objectUrl(url, bucket, key), {
+      headers: { authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "cache-control": "no-store" },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(response.status === 404 ? "private_face_object_not_found" : "private_face_storage_read_failed");
+    }
+    const declaredLength = Number(response.headers.get("content-length") ?? 0);
+    if (declaredLength > maxBytes) {
+      await response.body?.cancel();
+      throw new Error("private_face_object_too_large");
+    }
+    if (!response.body) throw new Error("private_face_object_empty");
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          throw new Error("private_face_object_too_large");
+        }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes;
+  }
+
   async createSignedReadUrl(key: string, expiresInSeconds = 300): Promise<string> {
     if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 60 || expiresInSeconds > 600) {
       throw new Error("private_face_signed_url_ttl_invalid");
