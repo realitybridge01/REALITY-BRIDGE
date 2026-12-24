@@ -116,3 +116,8 @@ Avatar editor, renderer adapters (Unreal/Three.js), rig/skeleton formats, asset 
 
 ## Next milestone
 Start RB-03 World Engine as a complete persistent-world vertical slice and define the runtime contract that instantiates the canonical avatar into a world.
+
+### Facial rig y expresiones en el cliente 3D
+El renderer WebGL interpreta los morph targets de posición (`POSITION`) incluidos en la primitiva facial GLB, valida su estructura y limita su cantidad a 16. Usa los nombres de `mesh.extras.targetNames` cuando están presentes y admite pesos externos mediante `faceExpressionWeights` en el estado del mundo. Si el proveedor incluye un target de parpadeo reconocible (`blink`, `eye_close`, `eyes_close` o `close_eyes`), el cliente ejecuta un parpadeo breve y periódico; si no existe, no inventa deformaciones faciales. Los pesos se limitan a [-1, 1] y el búfer dinámico solo se actualiza cuando cambia la combinación de pesos.
+
+**Límite actual:** esta integración aplica morph targets de posición; no crea un rig esquelético ni genera expresiones que no estén incluidas en la malla. Los pesos de sonrisa, ceño y otras expresiones todavía requieren que el perfil aprobado y el proveedor entreguen targets con nombres compatibles y que el cliente reciba sus pesos. No se ha verificado todavía en un navegador real ni se ha ejecutado una compilación.
