@@ -45,7 +45,7 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   }));
 }
 
-type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number; displacedPosition?: {x:number;y:number;z:number}; displacedMovementSequence?: number };
+type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number; displacedPosition?: {x:number;y:number;z:number}; displacedMovementSequence?: number; balance?: number; bodyState?: "standing"|"staggering"|"fallen"|"recovering"; stateDurationMs?: number; impulse?: {x:number;y:number} };
 async function broadcastWorldContacts(worldId: string, actorIdentityId: string, contacts: WorldBodyContact[]): Promise<void> {
   if (!contacts.length) return;
   const ids = [...new Set(contacts.map(contact => contact.otherMembershipId))];
