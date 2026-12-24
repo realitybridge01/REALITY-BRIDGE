@@ -32,7 +32,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[worldId]);
  const q=await db.query<MembershipRow>(`SELECT ${fields} FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' FOR UPDATE`,[worldId,identityId]);
  const m=q.rows[0];if(!m)throw new Error("active_world_membership_required");
- await db.query("UPDATE rb_spatial_body_states s SET body_state=CASE WHEN s.body_state='recovering' THEN 'standing' ELSE 'recovering' END,balance=CASE WHEN s.body_state='recovering' THEN 1 ELSE GREATEST(s.balance,0.65) END,impulse_x=CASE WHEN s.body_state='recovering' THEN 0 ELSE s.impulse_x END,impulse_y=CASE WHEN s.body_state='recovering' THEN 0 ELSE s.impulse_y END,state_until=CASE WHEN s.body_state='recovering' THEN NULL ELSE now()+interval '600 milliseconds' END,updated_at=now() WHERE s.membership_id IN (SELECT id FROM rb_world_memberships WHERE world_id=$1 AND instance_id=$2 AND membership_state='active') AND s.state_until IS NOT NULL AND s.state_until<=now()",[worldId,m.instance_id]);
+
  const lease=await db.query(`SELECT control_mode,expires_at FROM rb_spatial_control_leases WHERE membership_id=$1 AND identity_id=$2 AND session_id=$3 FOR UPDATE`,[m.id,identityId,sessionId]);
  const l=lease.rows[0];if(!l||new Date(l.expires_at).getTime()<=Date.now()||l.control_mode!==input.mode)throw new Error("spatial_control_lease_required");
  if(Number(m.movement_sequence)!==input.expectedSequence)throw new Error("spatial_version_conflict");
@@ -135,4 +135,26 @@ export async function getNearbyPresence(worldId:string,identityId:string,radiusM
  AND ((spatial_x-$2)*(spatial_x-$2)+(spatial_y-$4)*(spatial_y-$4)) <= $3*$3
  ORDER BY spatial_updated_at DESC LIMIT 200`,[worldId,origin.spatial_x,radiusMeters,origin.spatial_y]);
  return q.rows;
+}
+export interface BodyRecoveryEvent {
+ worldId:string;identityId:string;avatarId:string|null;membershipId:string;
+ bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number;
+}
+export async function advanceBodyRecovery(limit=200):Promise<BodyRecoveryEvent[]> {
+ const db=await getDatabasePool().connect();
+ try {
+  await db.query("BEGIN");
+  const due=await db.query<{membership_id:string;world_id:string;identity_id:string;avatar_id:string|null;body_state:string;balance:number;impulse_x:number;impulse_y:number}>(`SELECT s.membership_id,m.world_id,m.identity_id,m.avatar_id,s.body_state,s.balance,s.impulse_x,s.impulse_y FROM rb_spatial_body_states s JOIN rb_world_memberships m ON m.id=s.membership_id WHERE s.body_state IN ('staggering','fallen','recovering') AND s.state_until IS NOT NULL AND s.state_until<=now() AND m.membership_state='active' AND m.presence_mode='remote' ORDER BY s.state_until,s.membership_id LIMIT $1 FOR UPDATE OF s SKIP LOCKED`,[Math.max(1,Math.min(500,Math.floor(limit)))]);
+  const events:BodyRecoveryEvent[]=[];
+  for(const row of due.rows){
+   const recovering=row.body_state!=="recovering",nextState=recovering?"recovering":"standing";
+   const balance=recovering?Math.max(Number(row.balance),0.65):1;
+   const impulse=recovering?{x:Number(row.impulse_x),y:Number(row.impulse_y)}:{x:0,y:0};
+   const duration=recovering?600:0;
+   await db.query("UPDATE rb_spatial_body_states SET body_state=$2,balance=$3,impulse_x=$4,impulse_y=$5,state_until=CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,updated_at=now() WHERE membership_id=$1",[row.membership_id,nextState,balance,impulse.x,impulse.y,duration]);
+   await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.state_changed',$4::jsonb)",[row.world_id,row.membership_id,row.identity_id,JSON.stringify({from:row.body_state,to:nextState,balance,impulse,stateDurationMs:duration,source:"simulation_tick"})]);
+   events.push({worldId:row.world_id,identityId:row.identity_id,avatarId:row.avatar_id,membershipId:row.membership_id,bodyState:nextState,balance,impulse,stateDurationMs:duration});
+  }
+  await db.query("COMMIT");return events;
+ } catch(error){try{await db.query("ROLLBACK");}catch{}throw error;} finally {db.release();}
 }
