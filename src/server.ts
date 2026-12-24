@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { authenticateIdentity, consumeLoginAttempt } from "./engines/identity/authentication.js";
+import { registerHumanIdentity } from "./engines/identity/registration.js";
 import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
 import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
 import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engines/identity/authenticator-repository.js";
@@ -70,6 +71,30 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       service: "reality-bridge-api",
       dependencies: { postgres },
     });
+  }
+  if (req.method === "POST" && req.url === "/v1/identity/register") {
+    let body: unknown;
+    try { body = await readJson(req); }
+    catch (error) {
+      const code = error instanceof Error ? error.message : "invalid_json";
+      return json(res, code === "request_body_too_large" ? 413 : 400, { error: code });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json(res,400,{error:"invalid_request"});
+    const input = body as Record<string,unknown>;
+    const rateKey = typeof input.email === "string" ? input.email : typeof input.handle === "string" ? input.handle : "registration";
+    if (!await consumeLoginAttempt("register:"+rateKey.toLowerCase(),req.socket.remoteAddress??"unknown"))
+      return json(res,429,{error:"rate_limited"});
+    try {
+      const result = await registerHumanIdentity({
+        handle: typeof input.handle === "string" ? input.handle : "",
+        displayName: typeof input.displayName === "string" ? input.displayName : "",
+        email: typeof input.email === "string" ? input.email : null,
+        password: typeof input.password === "string" ? input.password : "",
+        deviceLabel: typeof input.deviceLabel === "string" ? input.deviceLabel : "REALITY BRIDGE Web",
+      });
+      if (!result.ok) return json(res,result.reason==="invalid_input"?400:409,{error:result.reason});
+      return json(res,201,{identity:result.identity,session:result.session});
+    } catch { return json(res,500,{error:"registration_failed"}); }
   }
   if (req.method === "POST" && req.url === "/v1/identity/authenticate") {
     let body: unknown;
