@@ -32,3 +32,28 @@ export function calculateBodyBalanceResponse(
     impulse: { x: (normal.x / length) * impulse, y: (normal.y / length) * impulse },
   };
 }
+
+export interface LocomotionLimit {
+  position: { x: number; y: number; z: number };
+  motionState: "stationary" | "walking" | "running" | "vehicle" | "unknown";
+}
+
+/** Enforces server-side movement limits while a virtual body is recovering. */
+export function constrainBodyLocomotion(
+  state: BodyBalanceState,
+  current: { x: number; y: number; z: number },
+  proposed: { x: number; y: number; z: number },
+  motionState: LocomotionLimit["motionState"],
+): LocomotionLimit {
+  if (state === "fallen" || state === "recovering") throw new Error("body_recovery_in_progress");
+  if (state !== "staggering") return { position: proposed, motionState };
+  const dx = proposed.x - current.x;
+  const dy = proposed.y - current.y;
+  const distance = Math.hypot(dx, dy);
+  const maxStep = 0.35;
+  const scale = distance > maxStep ? maxStep / distance : 1;
+  return {
+    position: { x: current.x + dx * scale, y: current.y + dy * scale, z: proposed.z },
+    motionState: motionState === "running" ? "walking" : motionState,
+  };
+}
