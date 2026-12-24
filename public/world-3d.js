@@ -51,7 +51,7 @@ if (canvas && fallback) {
           for(let k=-8;k<=8;k++){cube(vp,px+k*5,-.025,pz,.035,.025,90,C.line);cube(vp,px,-.024,pz+k*5,90,.025,.035,C.line)}
           for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){if((i+j)%2!==0)continue;const bx=px+i*13+6.5,bz=pz+j*13+6.5,hb=3+(Math.abs(i*7+j*11)%5)*1.5;cube(vp,bx,hb/2,bz,5,hb,5,C.building);cube(vp,bx,hb*.66,bz+2.53,2.8,.45,.08,C.glass)}
           (state.nearby||[]).forEach(a=>{if(!a.position)return;const ax=Number(a.position.x)||0,az=Number(a.position.y)||0,col=a.presence==="live"?C.live:C.other;cube(vp,ax,.8,az,.62,1.6,.62,col);cube(vp,ax,1.85,az,.72,.72,.72,C.head)});
-          cube(vp,px,.8,pz,.72,1.6,.72,C.player);cube(vp,px,1.9,pz,.8,.8,.8,C.head);
+          cube(vp,px,.8,pz,.72,1.6,.72,C.player);cube(vp,px,1.9,pz,.8,.8,.8,C.head);const q=state.rotation||{x:0,y:0,z:0,w:1},yaw=2*Math.atan2(Number(q.y)||0,Number(q.w)||1);cube(vp,px+Math.sin(yaw)*.58,1.05,pz-Math.cos(yaw)*.58,.22,.22,.22,C.head);
         }else{
           const vp=multiply(perspective(Math.PI/3,canvas.width/canvas.height,.1,100),lookAt([18,16,24],[0,0,0],[0,1,0]));
           cube(vp,0,-.3,0,28,.4,28,C.ground);for(let x=-5;x<=5;x++)for(let z=-5;z<=5;z++)if((x+z)%2===0)cube(vp,x*2,1,z*2,1.5,2,1.5,C.building);
