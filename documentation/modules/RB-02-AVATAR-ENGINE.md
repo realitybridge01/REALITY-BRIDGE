@@ -45,6 +45,12 @@ Run the separate reconstruction process with `FACE_RECONSTRUCTION_WORKER_AUTOSTA
 
 This repository now contains the worker orchestration and provider contract, not a face-generation model. A compatible HTTPS reconstruction provider must still be deployed and configured; until then, queued jobs remain queued. The worker does not claim that it generated a mesh or textures: `assets` is provider-supplied metadata and must be backed by separately verified private asset storage before avatar publication.
 
+## WebGL face-mesh rendering integration
+
+The browser world client now reads the approved reconstruction reference from the active owner's avatar manifest, requests the owner-scoped signed asset endpoint, downloads the private headMesh GLB without credentials, validates the GLB 2.0 container and the first triangle primitive's POSITION/index accessors, normalizes its bounds to the avatar head volume, and renders that mesh in place of the owner's provisional cube head. If the signed asset is absent, expired, unsupported or malformed, the renderer keeps the procedural head rather than blocking world entry. The browser does not receive source photographs or storage object keys.
+
+Current limits: this first renderer pass loads only the first triangle primitive and POSITION geometry; it does not yet apply the baseColor, normal or roughness material assets, face rigging/blendshapes, node transforms, skeletal animation or other avatars' approved meshes. The endpoint is owner-only, so the reconstructed face is currently visible only to its owner in their own client; shared-world distribution requires a separate consent-aware, moderation-aware public avatar asset delivery policy. GLB geometry is structurally checked in the browser but is not a substitute for server-side sandboxed parsing and render validation. WebGL 1 devices without 32-bit element-index support fall back to the provisional head.
+
 ## Personal likeness / face reconstruction
 The target avatar-creation flow accepts a user-selected reference photograph and a self-selected visual presentation style: masculine, feminine or neutral. This is a rendering preference; the system must not infer sex, gender identity, age or other sensitive attributes from the photograph.
 
