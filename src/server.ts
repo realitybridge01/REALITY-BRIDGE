@@ -49,8 +49,8 @@ type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "b
 async function broadcastWorldContacts(worldId: string, actorIdentityId: string, contacts: WorldBodyContact[]): Promise<void> {
   if (!contacts.length) return;
   const ids = [...new Set(contacts.map(contact => contact.otherMembershipId))];
-  const result = await getDatabasePool().query<{ membership_id: string; identity_id: string }>(
-    `SELECT DISTINCT other.id AS membership_id,other.identity_id
+  const result = await getDatabasePool().query<{ membership_id: string; identity_id: string; actor_avatar_id: string; other_avatar_id: string }>(
+    `SELECT DISTINCT actor.avatar_id AS actor_avatar_id,other.id AS membership_id,other.identity_id,other.avatar_id AS other_avatar_id
      FROM rb_world_memberships actor
      JOIN rb_world_memberships other
        ON other.world_id=actor.world_id AND other.instance_id=actor.instance_id
@@ -65,7 +65,10 @@ async function broadcastWorldContacts(worldId: string, actorIdentityId: string, 
     const isActor = stream.identityId===actorIdentityId;
     const visibleContacts = contacts.filter(contact => isActor || result.rows.some(row => row.identity_id===stream.identityId && row.membership_id===contact.otherMembershipId));
     for (const contact of visibleContacts) {
-      const payload = { kind: contact.kind, normal: isActor ? contact.normal : {x:-contact.normal.x,y:-contact.normal.y},
+      const counterpart = result.rows.find(row => row.membership_id===contact.otherMembershipId);
+      if (!counterpart) continue;
+      const payload = { otherAvatarId: isActor ? counterpart.other_avatar_id : counterpart.actor_avatar_id,
+        kind: contact.kind, normal: isActor ? contact.normal : {x:-contact.normal.x,y:-contact.normal.y},
         impact: Math.max(0,Math.min(1,contact.penetration/0.38)), occurredAt: new Date().toISOString() };
       if (!stream.response.destroyed) stream.response.write(`event: contact\ndata: ${JSON.stringify(payload)}\n\n`);
     }
