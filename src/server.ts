@@ -33,10 +33,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> };
 const worldStreams = new Set<WorldStream>();
-async function broadcastBodyState(event:{worldId:string;identityId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number}):Promise<void>{
+async function broadcastBodyState(event:{worldId:string;identityId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number;pose:import("./engines/spatial/dynamics.js").ArticulatedBodyPose}):Promise<void>{
  if(!event.avatarId)return;
  const streams=[...worldStreams].filter(stream=>stream.worldId===event.worldId&&!stream.response.destroyed);
- const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,occurredAt:new Date().toISOString()};
+ const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,pose:event.pose,occurredAt:new Date().toISOString()};
  await Promise.all(streams.map(async stream=>{
   try{const presence=await getWorldPresence(event.worldId,stream.identityId);if(!presence.some((p:any)=>p.avatar_id===event.avatarId))return;
    if(!stream.response.destroyed)stream.response.write("event: body-state\ndata: "+JSON.stringify(payload)+"\n\n");
