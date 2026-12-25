@@ -3,7 +3,7 @@ import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
-import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS} from "./physics.js";
+import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS,type StaticCollisionObstacle} from "./physics.js";
 import {calculateBodyBalanceResponse,constrainBodyLocomotion,assertRemoteMovementEnvelope} from "./balance.js";
 import {evaluateContactBodyStability,buildArticulatedBodyPose} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
@@ -58,11 +58,25 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
       AND spatial_y BETWEEN $5 - ${COLLISION_BROADPHASE_RADIUS_METERS} AND $5 + ${COLLISION_BROADPHASE_RADIUS_METERS}
       AND abs(spatial_z - $6) < ${COLLISION_BROADPHASE_VERTICAL_METERS}
     ORDER BY id LIMIT 257 FOR UPDATE`,[worldId,m.instance_id,m.id,x,y,z]);
+  const obstacleRows=await db.query<{id:string;spatial_x:number;spatial_y:number;spatial_z:number;radius_m:number;min_z:number;max_z:number}>(
+   `SELECT id,spatial_x,spatial_y,spatial_z,radius_m,min_z,max_z FROM rb_spatial_static_obstacles
+    WHERE world_id=$1 AND instance_id=$2 AND lifecycle_state='active'
+      AND spatial_x BETWEEN $3 - 101.68 AND $3 + 101.68
+      AND spatial_y BETWEEN $4 - 101.68 AND $4 + 101.68
+      AND min_z < $5 + ${COLLISION_BROADPHASE_VERTICAL_METERS}
+      AND max_z > $5 - ${COLLISION_BROADPHASE_VERTICAL_METERS}
+    ORDER BY id LIMIT 513`,[worldId,m.instance_id,x,y,z]);
+  if(obstacleRows.rows.length>512)throw new Error("spatial_obstacle_candidate_limit_exceeded");
+  const obstacles:StaticCollisionObstacle[]=obstacleRows.rows.map(obstacle=>({
+   id:obstacle.id,position:{x:Number(obstacle.spatial_x),y:Number(obstacle.spatial_y),z:Number(obstacle.spatial_z)},
+   radius:Number(obstacle.radius_m),minZ:Number(obstacle.min_z),maxZ:Number(obstacle.max_z),
+  }));
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
    {x,y,z},
    bodies.rows.map(body=>({id:body.id,position:{x:Number(body.spatial_x),y:Number(body.spatial_y),z:Number(body.spatial_z)}})),
    m.id,
+   obstacles,
   );
   x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;bodyContacts=resolved.contacts;
   for(const displacement of resolved.displacements){
