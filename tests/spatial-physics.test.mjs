@@ -123,3 +123,42 @@ test("collision broadphase covers the full third-body displacement envelope",()=
  );
  assert.equal(result.displacements.some(item=>item.otherMembershipId==="other"),false);
 });
+
+
+test("collision transfers bounded displacement through a two-body push chain",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:0},
+  {x:0.4,y:0,z:0},
+  [
+   {id:"target",position:{x:0,y:0,z:0}},
+   {id:"second",position:{x:0.85,y:0,z:0}},
+  ],
+  "actor",
+ );
+ const target=result.displacements.find(item=>item.otherMembershipId==="target");
+ const second=result.displacements.find(item=>item.otherMembershipId==="second");
+ assert.ok(target);
+ assert.ok(second);
+ assert.ok(target.to.x>target.from.x);
+ assert.ok(second.to.x>second.from.x);
+ assert.ok(target.distance<=0.12);
+ assert.ok(second.distance<=0.12);
+ assert.ok(Math.hypot(target.to.x-second.to.x,target.to.y-second.to.y)>=0.775-1e-6);
+});
+
+test("collision push chain propagates through multiple bodies deterministically",()=>{
+ const bodies=[
+  {id:"target",position:{x:0,y:0,z:0}},
+  {id:"second",position:{x:0.85,y:0,z:0}},
+  {id:"third",position:{x:1.62,y:0,z:0}},
+ ];
+ const a=resolveBodyCollisions({x:-1,y:0,z:0},{x:0.4,y:0,z:0},bodies,"actor");
+ const b=resolveBodyCollisions({x:-1,y:0,z:0},{x:0.4,y:0,z:0},[...bodies].reverse(),"actor");
+ assert.deepEqual(a.displacements,b.displacements);
+ assert.ok(a.displacements.some(item=>item.otherMembershipId==="third"));
+ for(let i=0;i<a.displacements.length;i+=1){
+  for(let j=i+1;j<a.displacements.length;j+=1){
+   assert.ok(Math.hypot(a.displacements[i].to.x-a.displacements[j].to.x,a.displacements[i].to.y-a.displacements[j].to.y)>=0.775-1e-6);
+  }
+ }
+});
