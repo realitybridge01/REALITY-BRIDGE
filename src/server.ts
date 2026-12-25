@@ -15,6 +15,7 @@ import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createW
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { resolveSpatialEventCursor } from "./engines/spatial/event-cursor.js";
+import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
@@ -75,14 +76,15 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
   const identities=[...new Set(behind.map(stream=>stream.identityId))];
   const changed=await getDatabasePool().query<{identity_id:string;cursor:string}>("SELECT own.identity_id,MAX(e.id)::text AS cursor FROM rb_spatial_events e JOIN rb_world_memberships subject ON subject.id=e.membership_id AND subject.membership_state='active' JOIN rb_world_memberships own ON own.world_id=subject.world_id AND own.instance_id=subject.instance_id AND own.identity_id=ANY($4::uuid[]) AND own.membership_state='active' WHERE e.world_id=$1 AND e.id>$2 AND e.id<=$3 GROUP BY own.identity_id",[worldId,minimumCursor,highWater,identities]);
   const changedByIdentity=new Map(changed.rows.map(row=>[row.identity_id,row.cursor]));
+  const targets=planSpatialReconciliation(behind.map(stream=>({identityId:stream.identityId,cursor:stream.cursor})),highWater,changedByIdentity);
+  const targetByStream=new Map(behind.map((stream,index)=>[stream,targets[index]]));
   const snapshots=new Map<string,Promise<unknown>>();
   for(const stream of behind){
-   const relevant=changedByIdentity.get(stream.identityId);
-   const oldCursor=stream.cursor;
+   const target=targetByStream.get(stream);
    stream.cursor=highWater;
    if(stream.response.destroyed||stream.response.writableEnded)continue;
    if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
-   if(relevant&&BigInt(relevant)>BigInt(oldCursor)){
+   if(target?.reconcile){
     let snapshot=snapshots.get(stream.identityId);
     if(!snapshot){snapshot=getWorldPresence(worldId,stream.identityId);snapshots.set(stream.identityId,snapshot);}
     try{
