@@ -84,10 +84,10 @@ import {buildArticulatedBodyPose} from "../dist/engines/spatial/dynamics.js";
 
 test("server articulated poses are bounded and distinguish fall from recovery",()=>{
  const impulseWorld={x:16,y:4};
- const fallen=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0});
+ const fallen=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20}});
  const recovering=buildArticulatedBodyPose({state:"recovering",balance:0.45,impulseWorld,yawRadians:0});
- const staggering=buildArticulatedBodyPose({state:"staggering",balance:0.72,impulseWorld,yawRadians:Math.PI/2});
- const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0});
+ const staggering=buildArticulatedBodyPose({state:"staggering",balance:0.72,impulseWorld,yawRadians:Math.PI/2,rootPosition:{x:10,y:20}});
+ const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0,rootPosition:{x:10,y:20}});
  assert.ok(fallen.rootDrop>recovering.rootDrop);
  assert.ok(recovering.rootDrop>staggering.rootDrop);
  assert.ok(recovering.rootDrop>standing.rootDrop);
@@ -97,7 +97,11 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
  assert.equal(staggering.handSupport,0);
  assert.equal(standing.handSupport,0);
  assert.ok(Math.abs(fallen.handReach)<=0.45);
- for(const pose of [fallen,recovering,staggering,standing])for(const value of Object.values(pose))assert.ok(Number.isFinite(value));
+ for(const pose of [fallen,recovering,staggering,standing])for(const [key,value] of Object.entries(pose))if(key!=="handAnchors")assert.ok(Number.isFinite(value));
+  assert.ok(fallen.handAnchors&&recovering.handAnchors);
+  assert.equal(standing.handAnchors,null);
+  assert.ok(Number.isFinite(fallen.handAnchors.left.wrist.x)&&Number.isFinite(fallen.handAnchors.right.wrist.z));
+  assert.notEqual(fallen.handAnchors.left.wrist.x,fallen.handAnchors.right.wrist.x);
  assert.ok(fallen.rootDrop<=0.7);
  assert.ok(Math.abs(fallen.torsoPitch)<=1.2);
 });
