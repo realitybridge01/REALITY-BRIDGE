@@ -143,8 +143,13 @@ if (canvas && fallback) {
           const handReach=serverPose?Number(serverPose.handReach||0)*serverPoseWeight:0;
           const elbowFree=worldPoint(comShiftX+side*(.29+shoulderBias+.08+swing*.28)+ix*fallAmount*.05,shoulderY-.30+fallAmount*.10+armRaise*.20,comShiftZ+side*.025);
           const wristFree=worldPoint(comShiftX+side*(.29+shoulderBias+.12+swing*.48)+ix*fallAmount*.05,shoulderY-.59+fallAmount*.22+armRaise*.34+elbowFlex*.08,comShiftZ+side*.045);
-          const elbowSupport=worldPoint(comShiftX+side*(.29+shoulderBias+.10),Math.max(.22,shoulderY*.48),comShiftZ+handReach*.48+side*.035);
-          const wristSupport=worldPoint(comShiftX+side*(.29+shoulderBias+.14),.105,comShiftZ+handReach+side*.055);
+          let elbowSupport=worldPoint(comShiftX+side*(.29+shoulderBias+.10),Math.max(.22,shoulderY*.48),comShiftZ+handReach*.48+side*.035);
+          let wristSupport=worldPoint(comShiftX+side*(.29+shoulderBias+.14),.105,comShiftZ+handReach+side*.055);
+          const handAnchors=serverPose?.handAnchors,handAnchor=side===-1?handAnchors?.left:handAnchors?.right;
+          if(handAnchor&&Number.isFinite(handAnchor.elbow?.x)&&Number.isFinite(handAnchor.elbow?.z)&&Number.isFinite(handAnchor.wrist?.x)&&Number.isFinite(handAnchor.wrist?.z)){
+            elbowSupport={x:handAnchor.elbow.x,y:.34,z:handAnchor.elbow.z};
+            wristSupport={x:handAnchor.wrist.x,y:.105,z:handAnchor.wrist.z};
+          }
           const elbow={x:elbowFree.x+(elbowSupport.x-elbowFree.x)*handSupport,y:elbowFree.y+(elbowSupport.y-elbowFree.y)*handSupport,z:elbowFree.z+(elbowSupport.z-elbowFree.z)*handSupport};
           const wrist={x:wristFree.x+(wristSupport.x-wristFree.x)*handSupport,y:wristFree.y+(wristSupport.y-wristFree.y)*handSupport,z:wristFree.z+(wristSupport.z-wristFree.z)*handSupport};
           bone(vp,shoulder,elbow,.145,.17,color);bone(vp,elbow,wrist,.125,.145,color);
