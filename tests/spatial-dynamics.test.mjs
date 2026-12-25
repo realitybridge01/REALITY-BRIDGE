@@ -80,7 +80,7 @@ test("contact stability rejects non-finite orientation and out-of-range balance"
 });
 
 
-import {buildArticulatedBodyPose} from "../dist/engines/spatial/dynamics.js";
+import {buildArticulatedBodyPose,constrainTwoBoneTarget} from "../dist/engines/spatial/dynamics.js";
 
 test("server articulated poses are bounded and distinguish fall from recovery",()=>{
  const impulseWorld={x:16,y:4};
@@ -126,4 +126,19 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
 test("server articulated pose rejects invalid physical inputs",()=>{
  assert.throws(()=>buildArticulatedBodyPose({state:"fallen",balance:2,impulseWorld:{x:0,y:0},yawRadians:0}),/invalid_articulated_pose_input/);
  assert.throws(()=>buildArticulatedBodyPose({state:"fallen",balance:0.5,impulseWorld:{x:Infinity,y:0},yawRadians:0}),/invalid_articulated_pose_input/);
+});
+
+
+test("two-bone support targets remain reachable and above the floor",()=>{
+ const root={x:0,y:1.17,z:0};
+ const target=constrainTwoBoneTarget(root,{x:4,y:-2,z:0},0.31,0.30,0.105);
+ const distance=Math.hypot(target.x-root.x,target.y-root.y,target.z-root.z);
+ assert.ok(target.y>=0.105);
+ assert.ok(distance<=0.31+0.30);
+ assert.ok(distance>=Math.abs(0.31-0.30));
+ const near=constrainTwoBoneTarget(root,{x:0,y:1.16,z:0},0.31,0.30,0.105);
+ const nearDistance=Math.hypot(near.x-root.x,near.y-root.y,near.z-root.z);
+ assert.ok(nearDistance>=Math.abs(0.31-0.30));
+ assert.throws(()=>constrainTwoBoneTarget(root,{x:0,y:0,z:0},0,0.3),/invalid_two_bone_constraint_input/);
+ assert.throws(()=>constrainTwoBoneTarget(root,{x:Infinity,y:0,z:0},0.31,0.3),/invalid_two_bone_constraint_input/);
 });
