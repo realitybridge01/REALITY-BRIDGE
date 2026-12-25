@@ -29,6 +29,10 @@ function finiteVector(value: Vector2): boolean {
     && Math.abs(value.x) <= MAX_ABS_COORDINATE_M
     && Math.abs(value.y) <= MAX_ABS_COORDINATE_M;
 }
+function finiteImpulse(value: Vector2): boolean {
+  return Number.isFinite(value.x) && Number.isFinite(value.y)
+    && Math.abs(value.x) <= 500 && Math.abs(value.y) <= 500;
+}
 
 /**
  * Estimates whether the avatar's projected center of mass remains over its
@@ -38,7 +42,7 @@ function finiteVector(value: Vector2): boolean {
 export function evaluateSupportStability(input: SupportStabilityInput): SupportStabilityResult {
   const { supportPolygon, centerOfMass, velocity, impulse, massKg, centerOfMassHeightM } = input;
   if (!Array.isArray(supportPolygon) || supportPolygon.length < 3 || supportPolygon.length > MAX_POLYGON_VERTICES
-    || !supportPolygon.every(finiteVector) || !finiteVector(centerOfMass) || !finiteVector(velocity) || !finiteVector(impulse)
+    || !supportPolygon.every(finiteVector) || !finiteVector(centerOfMass) || !finiteVector(velocity) || !finiteImpulse(impulse)
     || !Number.isFinite(massKg) || massKg < 20 || massKg > 300
     || !Number.isFinite(centerOfMassHeightM) || centerOfMassHeightM < 0.3 || centerOfMassHeightM > 2.5) {
     throw new Error("invalid_support_stability_input");
@@ -140,7 +144,7 @@ export function evaluateContactBodyStability(input: ContactBodyStabilityInput): 
   if (!Number.isFinite(input.yawRadians) || !Number.isFinite(input.baseBalance)
     || input.baseBalance < 0 || input.baseBalance > 1
     || !Number.isFinite(input.baseDurationMs) || input.baseDurationMs < 0
-    || !finiteVector(input.velocityWorld) || !finiteVector(input.impulseWorld)) {
+    || !finiteVector(input.velocityWorld) || !finiteImpulse(input.impulseWorld)) {
     throw new Error("invalid_contact_body_stability_input");
   }
   const cosYaw = Math.cos(input.yawRadians);
