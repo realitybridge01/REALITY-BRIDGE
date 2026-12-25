@@ -369,3 +369,14 @@ Se añaden pruebas de regresión para NaN, Infinity, coordenadas fuera de rango,
 #### RB-04.32 — Acotación de candidatos en la consulta PostgreSQL
 
 La consulta que alimenta `resolveBodyCollisions` ya no bloquea ni carga todos los miembros remotos activos de una instancia. Filtra candidatos por la caja horizontal de ±0,775 m alrededor de la posición propuesta y por una diferencia vertical inferior a 1,75 m. Recupera como máximo 257 filas: 256 candidatos admitidos por el resolvedor y una fila centinela adicional que hace que el resolvedor rechace el movimiento si se supera el presupuesto. Esto evita un recorrido y bloqueo de filas sin límite por cada movimiento. La consulta mantiene orden estable por ID y bloquea únicamente las filas candidatas.
+
+
+### RB-04.33 — Envolvente de movimiento remoto autoritativa
+
+El servidor valida cada desplazamiento remoto contra la posición persistida y el tiempo de la última actualización almacenado en PostgreSQL. No usa `observedAt` del cliente como reloj de movimiento. Los límites horizontales iniciales son 0,6 m/s para stationary, 2,2 m/s para walking/unknown y 6,5 m/s para running; el desplazamiento vertical se limita a 3,0 m/s. Se añade una tolerancia espacial pequeña para cuantización y latencia.
+
+Los intervalos superiores a dos segundos requieren resincronización en lugar de convertir el tiempo desconectado en permiso para recorrer grandes distancias. Los timestamps inválidos o futuros se rechazan. El estado vehicle se rechaza explícitamente hasta que exista una entidad de vehículo autorizada, propiedad, control y reglas de movimiento integradas.
+
+La verificación se aplica después de la limitación de locomoción por estado corporal y antes de consultar/resolver colisiones. Se agregan pruebas para límites walking/running, exceso horizontal y vertical, vehicle no soportado, intervalos largos y marcas temporales inválidas.
+
+**Calibración pendiente:** las velocidades son valores iniciales de seguridad para el prototipo, no parámetros finales de diseño del juego. Deben calibrarse por mundo, locomoción, perfil de avatar y telemetría antes de abrir movimiento de vehículos o movimiento rápido especializado.
