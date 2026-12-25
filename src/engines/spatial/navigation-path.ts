@@ -17,7 +17,7 @@ function validPoint(p:RoomPoint):boolean{return !!p&&Number.isFinite(p.x)&&Numbe
 function inside(point:RoomPoint,ring:RoomPoint[],inclusive=true):boolean{
  let result=false;
  for(let i=0,j=ring.length-2;i<ring.length-1;j=i++){
-  const a=ring[j],b=ring[i],area=cross(a,b,point);
+  const a=ring[j]!,b=ring[i]!,area=cross(a,b,point);
   if(Math.abs(area)<EPS&&point.x>=Math.min(a.x,b.x)-EPS&&point.x<=Math.max(a.x,b.x)+EPS&&point.y>=Math.min(a.y,b.y)-EPS&&point.y<=Math.max(a.y,b.y)+EPS)return inclusive;
   if((a.y>point.y)!==(b.y>point.y)&&point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x)result=!result;
  }
@@ -37,7 +37,7 @@ function validateObstacle(obstacle:SpatialNavigationObstaclePolygon):void{
  if(!first||!last||first.x!==last.x||first.y!==last.y)throw new Error("spatial_navigation_obstacle_invalid");
  let sign=0;
  for(let i=0;i<ring.length-1;i++){
-  const a=ring[i],b=ring[i+1],c=ring[(i+2)%(ring.length-1)];
+  const a=ring[i]!,b=ring[i+1]!,c=ring[(i+2)%(ring.length-1)]!;
   if(!validPoint(a)||!validPoint(b)||!c||distance(a,b)<1e-6)throw new Error("spatial_navigation_obstacle_invalid");
   const turn=cross(a,b,c);if(Math.abs(turn)>EPS){const next=Math.sign(turn);if(sign&&sign!==next)throw new Error("spatial_navigation_obstacle_invalid");sign=next;}
  }
@@ -51,7 +51,7 @@ function lineIntersection(p:RoomPoint,d:RoomPoint,q:RoomPoint,e:RoomPoint):RoomP
 function inflateConvexRing(ring:RoomPoint[],amount:number):RoomPoint[]{
  const points=ring.slice(0,-1),ccw=polygonArea2(ring)>0,result:RoomPoint[]=[];
  for(let i=0;i<points.length;i++){
-  const previous=points[(i+points.length-1)%points.length],current=points[i],next=points[(i+1)%points.length];
+  const previous=points[(i+points.length-1)%points.length]!,current=points[i]!,next=points[(i+1)%points.length]!;
   const e1={x:current.x-previous.x,y:current.y-previous.y},e2={x:next.x-current.x,y:next.y-current.y};
   const l1=Math.hypot(e1.x,e1.y),l2=Math.hypot(e2.x,e2.y);
   const n1=ccw?{x:e1.y/l1,y:-e1.x/l1}:{x:-e1.y/l1,y:e1.x/l1};
@@ -68,7 +68,7 @@ function blockedSegment(a:RoomPoint,b:RoomPoint,polygons:RoomPoint[][]):boolean{
  for(const ring of polygons){
   if(inside(midpoint,ring,false))return true;
   for(let i=0;i<ring.length-1;i++){
-   const c=ring[i],d=ring[i+1];
+   const c=ring[i]!,d=ring[i+1]!;
    if(properIntersection(a,b,c,d))return true;
    const sharesEndpoint=distance(a,c)<EPS||distance(a,d)<EPS||distance(b,c)<EPS||distance(b,d)<EPS;
    if(!sharesEndpoint&&Math.abs(cross(a,b,c))<EPS&&Math.abs(cross(a,b,d))<EPS)return true;
@@ -99,7 +99,7 @@ export function planSpatialRoomPath(
  for(const obstacle of obstacles){
   validateObstacle(obstacle);if(ids.has(obstacle.id))throw new Error("spatial_navigation_obstacle_duplicate_id");ids.add(obstacle.id);
   totalVertices+=obstacle.vertices.length-1;if(totalVertices>MAX_TOTAL_VERTICES)throw new Error("spatial_navigation_obstacle_vertex_limit_exceeded");
-  if(request.origin.z+1.75<=obstacle.minZ||request.origin.z>=obstacle.maxZ)continue;
+  const lowestFeet=Math.min(request.origin.z,request.destination.z),highestFeet=Math.max(request.origin.z,request.destination.z);\n  if(lowestFeet+1.75<=obstacle.minZ||highestFeet>=obstacle.maxZ)continue;
   inflated.push(inflateConvexRing(obstacle.vertices,radius+clearance));
  }
  if(pointBlocked(origin,inflated)||pointBlocked(destination,inflated))return{status:"endpoint_blocked",points:[],distanceM:0,expandedNodes:0};
@@ -108,26 +108,26 @@ export function planSpatialRoomPath(
  if(nodes.length>MAX_GRAPH_NODES)throw new Error("spatial_navigation_graph_node_limit_exceeded");
  const count=nodes.length,weights=Array.from({length:count},()=>Array<number>(count).fill(Infinity));
  for(let i=0;i<count;i++)for(let j=i+1;j<count;j++){
-  const a=nodes[i],b=nodes[j];if(!inside(a,room.vertices)||!inside(b,room.vertices)||blockedSegment(a,b,inflated))continue;
+  const a=nodes[i]!,b=nodes[j]!;if(!inside(a,room.vertices)||!inside(b,room.vertices)||blockedSegment(a,b,inflated))continue;
   const d=distance(a,b);weights[i][j]=d;weights[j][i]=d;
  }
  const costs=Array<number>(count).fill(Infinity),previous=Array<number>(count).fill(-1),visited=Array<boolean>(count).fill(false);costs[0]=0;
  let expandedNodes=0;
  for(let iteration=0;iteration<count;iteration++){
   let current=-1;
-  for(let i=0;i<count;i++)if(!visited[i]&&(current<0||costs[i]<costs[current]-EPS||(Math.abs(costs[i]-costs[current])<=EPS&&i<current)))current=i;
-  if(current<0||!Number.isFinite(costs[current]))break;
+  for(let i=0;i<count;i++)if(!visited[i]&&(current<0||costs[i]!<costs[current]!-EPS||(Math.abs(costs[i]!-costs[current]!)<=EPS&&i<current)))current=i;
+  if(current<0||!Number.isFinite(costs[current]!))break;
   if(current===1)break;visited[current]=true;expandedNodes++;
   for(let next=0;next<count;next++){
-   const edge=weights[current][next];if(visited[next]||!Number.isFinite(edge))continue;
-   const candidate=costs[current]+edge;
-   if(candidate<costs[next]-EPS||(Math.abs(candidate-costs[next])<=EPS&&(previous[next]<0||current<previous[next]))){costs[next]=candidate;previous[next]=current;}
+   const edge=weights[current]![next]!;if(visited[next]||!Number.isFinite(edge))continue;
+   const candidate=costs[current]!+edge;
+   if(candidate<costs[next]!-EPS||(Math.abs(candidate-costs[next]!)<=EPS&&(previous[next]!<0||current<previous[next]!))){costs[next]=candidate;previous[next]=current;}
   }
  }
- if(!Number.isFinite(costs[1]))return{status:"no_path",points:[],distanceM:0,expandedNodes};
+ if(!Number.isFinite(costs[1]!))return{status:"no_path",points:[],distanceM:0,expandedNodes};
  const indices:number[]=[];let cursor=1;
- while(cursor!==-1){indices.push(cursor);if(cursor===0)break;cursor=previous[cursor];}
+ while(cursor!==-1){indices.push(cursor);if(cursor===0)break;cursor=previous[cursor]!;}
  if(indices[indices.length-1]!==0)return{status:"no_path",points:[],distanceM:0,expandedNodes};
  indices.reverse();
- return{status:"route_found",points:indices.map(index=>nodes[index]),distanceM:costs[1],expandedNodes};
+ return{status:"route_found",points:indices.map(index=>nodes[index]),distanceM:costs[1]!,expandedNodes};
 }
