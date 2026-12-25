@@ -24,6 +24,7 @@ import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceB
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
 import { validateMobilitySensorObservation } from "./engines/spatial/mobility-sensor.js";
+import { getAuthorizedSpatialNavigationRoute } from "./engines/spatial/navigation-service.js";
 import { recordMobilitySensorObservation } from "./engines/spatial/mobility-sensor-repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { createFaceCaptureSet, type FaceCaptureUpload } from "./engines/avatar/face-capture-intake.js";
@@ -448,7 +449,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack|navigation\/route))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -459,10 +460,32 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
       try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
     }
-    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack))?$/i);
+    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack|navigation\/route))?$/i);
     if(match){
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
+      if(req.method==="POST"&&action==="navigation/route"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+        const input=body as Record<string,unknown>;
+        if(typeof input.instanceId!=="string"||!/^[0-9a-f-]{36}$/i.test(input.instanceId)
+          ||!input.origin||typeof input.origin!=="object"||Array.isArray(input.origin)
+          ||!input.destination||typeof input.destination!=="object"||Array.isArray(input.destination))
+          return json(res,400,{error:"spatial_navigation_request_invalid"});
+        try{
+          const result=await getAuthorizedSpatialNavigationRoute({
+            worldId:id,instanceId:input.instanceId,identityId:session.identityId,
+            request:{origin:input.origin as {position:{x:number;y:number};z:number},destination:input.destination as {position:{x:number;y:number};z:number}},
+          });
+          if(!result.authorized)return json(res,409,{error:result.reason});
+          return json(res,200,{route:result.route,readOnly:true});
+        }catch(error){
+          const code=error instanceof Error?error.message:"spatial_navigation_unavailable";
+          if(code==="spatial_navigation_instance_not_found")return json(res,404,{error:"world_instance_not_found"});
+          if(code==="spatial_navigation_request_invalid")return json(res,400,{error:"spatial_navigation_request_invalid"});
+          return json(res,503,{error:"spatial_navigation_unavailable"});
+        }
+      }
       if(req.method==="GET"&&action==="presence")return json(res,200,{presence:await getWorldPresence(id,session.identityId)});
       if(req.method==="POST"&&action==="telemetry-ping"){
         let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
