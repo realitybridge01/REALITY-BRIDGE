@@ -85,7 +85,7 @@ import {buildArticulatedBodyPose} from "../dist/engines/spatial/dynamics.js";
 test("server articulated poses are bounded and distinguish fall from recovery",()=>{
  const impulseWorld={x:16,y:4};
  const fallen=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20}});
- const recovering=buildArticulatedBodyPose({state:"recovering",balance:0.45,impulseWorld,yawRadians:0});
+ const recovering=buildArticulatedBodyPose({state:"recovering",balance:0.45,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20}});
  const staggering=buildArticulatedBodyPose({state:"staggering",balance:0.72,impulseWorld,yawRadians:Math.PI/2,rootPosition:{x:10,y:20}});
  const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0,rootPosition:{x:10,y:20}});
  assert.ok(fallen.rootDrop>recovering.rootDrop);
@@ -102,6 +102,9 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
   assert.equal(standing.handAnchors,null);
   assert.ok(Number.isFinite(fallen.handAnchors.left.wrist.x)&&Number.isFinite(fallen.handAnchors.right.wrist.z));
   assert.notEqual(fallen.handAnchors.left.wrist.x,fallen.handAnchors.right.wrist.x);
+ const rotated=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:Math.PI/2,rootPosition:{x:10,y:20}});
+ assert.ok(rotated.handAnchors);
+ assert.notEqual(rotated.handAnchors.left.wrist.z,rotated.handAnchors.right.wrist.z);
  assert.ok(fallen.rootDrop<=0.7);
  assert.ok(Math.abs(fallen.torsoPitch)<=1.2);
 });
