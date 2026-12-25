@@ -16,6 +16,7 @@ import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createW
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { resolveSpatialEventCursor } from "./engines/spatial/event-cursor.js";
+import { validateSpatialClientAck } from "./engines/spatial/client-ack.js";
 import { incrementSpatialMetric, observeSpatialDuration, observeSpatialEventAge, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
@@ -446,7 +447,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -457,7 +458,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
       try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
     }
-    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|control|move|emote|nearby|safety-zones|safety-status|mobility-signal))?$/i);
+    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack))?$/i);
     if(match){
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
@@ -468,6 +469,28 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(typeof nonce!=="string"||nonce.length<1||nonce.length>96)return json(res,400,{error:"telemetry_nonce_invalid"});
         try{await getWorldPresence(id,session.identityId);return json(res,200,{nonce,serverTime:Date.now()});}
         catch{return json(res,409,{error:"active_world_membership_required"});}
+      }
+      if(req.method==="POST"&&action==="ack"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
+        const highWater=String(high.rows[0]?.cursor??"0");
+        const acknowledgement=validateSpatialClientAck(body,highWater);
+        if(!acknowledgement){incrementSpatialMetric("client_ack_rejected");return json(res,400,{error:"spatial_client_ack_invalid"});}
+        const membership=await getDatabasePool().query("SELECT 1 FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' LIMIT 1",[id,session.identityId]);
+        if(!membership.rowCount){incrementSpatialMetric("client_ack_rejected");return json(res,409,{error:"active_world_membership_required"});}
+        const event=await getDatabasePool().query<{recorded_at:string|null}>("SELECT MAX(recorded_at)::text AS recorded_at FROM rb_spatial_events WHERE world_id=$1 AND id<=$2",[id,acknowledgement.cursor]);
+        await getDatabasePool().query(
+          `INSERT INTO rb_spatial_client_acknowledgements (world_id,identity_id,session_id,cursor,applied_movement_sequence)
+           VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (world_id,identity_id,session_id) DO UPDATE
+           SET cursor=GREATEST(rb_spatial_client_acknowledgements.cursor,EXCLUDED.cursor),
+               applied_movement_sequence=GREATEST(rb_spatial_client_acknowledgements.applied_movement_sequence,EXCLUDED.applied_movement_sequence),
+               acknowledged_at=clock_timestamp()`,
+          [id,session.identityId,session.sessionId,acknowledgement.cursor,acknowledgement.appliedMovementSequence],
+        );
+        incrementSpatialMetric("client_acknowledgements");
+        if(event.rows[0]?.recorded_at)observeSpatialEventAge(event.rows[0].recorded_at,Date.now(),"event_to_client_ack");
+        return json(res,202,{acknowledged:true,cursor:acknowledgement.cursor,appliedMovementSequence:acknowledgement.appliedMovementSequence});
       }
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
