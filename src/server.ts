@@ -373,7 +373,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
-        const heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\\n\\n");}catch{res.destroy();}}},20000);
+        const heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\n\n");}catch{res.destroy();}}},20000);
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat,ready:false,sequence:0,pending:[]};
         worldStreams.add(stream);
         res.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
@@ -384,8 +384,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           res.end();return;
         }
         res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
-        res.write("retry: 3000\\n");
-        res.write(`event: presence\\ndata: ${JSON.stringify({presence:initial,snapshot:true})}\\n\\n`);
+        res.write("retry: 3000\n");
+        res.write(`event: presence\ndata: ${JSON.stringify({presence:initial,snapshot:true})}\n\n`);
         flushWorldEvents(stream);
         return;
       }
