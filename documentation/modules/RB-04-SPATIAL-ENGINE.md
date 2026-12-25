@@ -566,3 +566,16 @@ Se agrega `tests/spatial-event-listener-postgres.integration.test.mjs`. Cuando e
 El bloque `finally` detiene el listener, ejecuta `closeDatabase()` y cierra el pool publicador. Sin `DATABASE_URL`, el test se marca como omitido; no intenta abrir conexiones.
 
 La prueba verifica el recorrido PostgreSQL → listener real del adaptador → parser/dispatcher → handler, y el cierre ordenado. No verifica reconexión tras caída TCP, múltiples procesos de servidor ni aplicación de migraciones espaciales. **No se ejecutó en este cambio**, porque no se dispone de una conexión PostgreSQL de integración confirmada.
+
+
+### RB-04.49 — Resiliencia ante fallos y cierre
+
+Se amplía `tests/spatial-listener-lifecycle.test.mjs` con escenarios de fallo inicial de `connect()`, error al ejecutar `LISTEN` y finalización tardía de una conexión perteneciente a una generación reemplazada. Los casos comprueban reintento único, liberación de la conexión fallida y que una generación antigua no ejecute `onReady`.
+
+La prueba PostgreSQL de producción ahora también publica una segunda notificación después de detener el listener y cerrar el pool del adaptador; comprueba que el handler no recibe nuevos eventos.
+
+Se ajusta el tipo de los listeners `error` y `end` para ser compatible con los eventos tipados de `pg.PoolClient`, y se elimina un import de tipo que dejó de utilizarse.
+
+**Cobertura añadida:** fallos de conexión simulados y error de suscripción; reconexión controlada; cierre que bloquea nuevos despachos; generación obsoleta; integración PostgreSQL condicionada a `DATABASE_URL`.
+
+**Pendiente:** ejecutar las pruebas, build y typecheck; ejecutar la prueba PostgreSQL con una base real; probar interrupción TCP real y recuperación de PostgreSQL. Los tests simulados no demuestran por sí mismos la recuperación ante caída del servidor.
