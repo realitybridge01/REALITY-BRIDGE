@@ -281,3 +281,21 @@ test("static polygon rejects concave and open rings",()=>{
   ],
  ),/invalid_collision_input/);
 });
+const portalWall={id:'partition',start:{x:0,y:-3},end:{x:0,y:3},thickness:0.1,minZ:0,maxZ:2.5,openings:[{start:0.4,end:0.6,state:'open'}]};
+test('avatar can cross a wall through an open portal',()=>{
+ const result=resolveBodyCollisions({x:-1,y:0,z:0},{x:1,y:0,z:0},[],'actor',[],[],[portalWall]);
+ assert.equal(result.position.x,1);
+});
+test('closed portal blocks movement through a wall',()=>{
+ const wall={...portalWall,openings:[{start:0.4,end:0.6,state:'closed'}]};
+ const result=resolveBodyCollisions({x:-1,y:0,z:0},{x:1,y:0,z:0},[],'actor',[],[],[wall]);
+ assert.ok(result.position.x<0);
+ assert.ok(result.position.x<=-0.445+1e-6);
+});
+test('wall collision respects vertical clearance',()=>{
+ const result=resolveBodyCollisions({x:-1,y:0,z:3},{x:1,y:0,z:3},[],'actor',[],[],[{...portalWall,openings:[]}]);
+ assert.equal(result.position.x,1);
+});
+test('wall portal intervals reject invalid or overlapping ranges',()=>{
+ assert.throws(()=>resolveBodyCollisions({x:-1,y:0,z:0},{x:1,y:0,z:0},[],'actor',[],[],[{...portalWall,openings:[{start:0.2,end:0.7,state:'open'},{start:0.6,end:0.8,state:'open'}]}]),/invalid_collision_input/);
+});
