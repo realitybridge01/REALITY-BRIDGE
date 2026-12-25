@@ -69,8 +69,8 @@ async function pollWorldStream(stream:WorldStream):Promise<void>{
   if(relevant.rows.length){
    const presence=await getWorldPresence(stream.worldId,stream.identityId);
    if(stream.response.destroyed||stream.response.writableEnded)return;
-   stream.response.write("id: "+highWater+"\\nevent: presence\\ndata: "+JSON.stringify({presence,snapshot:true,replay:true,cursor:highWater})+"\\n\\n");
-  }else{stream.response.write("id: "+highWater+"\\nevent: cursor\\ndata: "+JSON.stringify({cursor:highWater})+"\\n\\n");}
+   stream.response.write("id: "+highWater+"\nevent: presence\ndata: "+JSON.stringify({presence,snapshot:true,replay:true,cursor:highWater})+"\n\n");
+  }else{stream.response.write("id: "+highWater+"\nevent: cursor\ndata: "+JSON.stringify({cursor:highWater})+"\n\n");}
  }catch{if(!stream.response.destroyed&&!stream.response.writableEnded)stream.response.destroy();}
  finally{stream.replayBusy=false;}
 }
@@ -394,7 +394,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
         const highWater=String(high.rows[0]?.cursor??"0");
         const requestedCursor=String(req.headers["last-event-id"]??"");
-        const cursor=/^\\d+$/.test(requestedCursor)&&BigInt(requestedCursor)<=BigInt(highWater)?requestedCursor:highWater;
+        const cursor=/^\d+$/.test(requestedCursor)&&BigInt(requestedCursor)<=BigInt(highWater)?requestedCursor:highWater;
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,replayTimer:null,replayBusy:false,cursor,ready:false,pending:[]};
         worldStreams.add(stream);
         res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);if(stream.replayTimer)clearInterval(stream.replayTimer);worldStreams.delete(stream);});
@@ -405,11 +405,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           res.end();return;
         }
         res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
-        res.write("retry: 3000\\n");
+        res.write("retry: 3000\n");
         if(res.destroyed){worldStreams.delete(stream);return;}
-        res.write("id: "+cursor+"\\nevent: presence\\ndata: "+JSON.stringify({presence:initial,snapshot:true,cursor})+"\\n\\n");
+        res.write("id: "+cursor+"\nevent: presence\ndata: "+JSON.stringify({presence:initial,snapshot:true,cursor})+"\n\n");
         flushWorldEvents(stream);
-        stream.heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\\n\\n");}catch{res.destroy();}}},20000);
+        stream.heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\n\n");}catch{res.destroy();}}},20000);
         stream.replayTimer=setInterval(()=>{void pollWorldStream(stream);},500);
         return;
       }
