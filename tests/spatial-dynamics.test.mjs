@@ -99,6 +99,7 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
  assert.ok(Math.abs(fallen.handReach)<=0.45);
  for(const pose of [fallen,recovering,staggering,standing])for(const [key,value] of Object.entries(pose))if(key!=="handAnchors")assert.ok(Number.isFinite(value));
   assert.ok(fallen.handAnchors&&recovering.handAnchors);
+  assert.deepEqual(recovering.handAnchors,fallen.handAnchors);
   assert.equal(standing.handAnchors,null);
   assert.ok(Number.isFinite(fallen.handAnchors.left.wrist.x)&&Number.isFinite(fallen.handAnchors.right.wrist.z));
   assert.notEqual(fallen.handAnchors.left.wrist.x,fallen.handAnchors.right.wrist.x);
