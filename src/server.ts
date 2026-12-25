@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { authenticateIdentity, consumeLoginAttempt } from "./engines/identity/authentication.js";
 import { registerHumanIdentity } from "./engines/identity/registration.js";
@@ -15,6 +16,7 @@ import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createW
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { resolveSpatialEventCursor } from "./engines/spatial/event-cursor.js";
+import { incrementSpatialMetric, observeSpatialDuration, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
@@ -45,11 +47,11 @@ function emitWorldEvent(stream:WorldStream,event:string,payload:unknown):void {
  if(stream.response.destroyed||stream.response.writableEnded)return;
  const frame=`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
  if(!stream.ready){
-  if(stream.pending.length>=MAX_PENDING_WORLD_EVENTS){stream.response.destroy();return;}
+  if(stream.pending.length>=MAX_PENDING_WORLD_EVENTS){incrementSpatialMetric("stream_overflows");stream.response.destroy();return;}
   stream.pending.push(frame);
   return;
  }
- if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();return;}
+ if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){incrementSpatialMetric("stream_overflows");stream.response.destroy();return;}
  try{stream.response.write(frame);}catch{stream.response.destroy();}
 }
 function flushWorldEvents(stream:WorldStream):void {
@@ -74,6 +76,8 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
  const streams=[...(worldStreamsByWorld.get(worldId)??[])].filter(stream=>!stream.response.destroyed&&!stream.response.writableEnded&&stream.ready);
  if(!streams.length){clearInterval(dispatcher.timer);worldDispatchers.delete(worldId);return;}
  dispatcher.busy=true;
+ const pollStartedAt=Date.now();
+ incrementSpatialMetric("dispatcher_polls");
  try{
   const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[worldId]);
   const highWater=String(high.rows[0]?.cursor??"0");
@@ -94,6 +98,7 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
    if(stream.response.destroyed||stream.response.writableEnded)continue;
    if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
    if(target?.reconcile){
+    incrementSpatialMetric("dispatcher_reconciliations");
     let snapshot=snapshots.get(stream.identityId);
     if(!snapshot){snapshot=getWorldPresence(worldId,stream.identityId);snapshots.set(stream.identityId,snapshot);}
     try{
@@ -108,7 +113,7 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
   }
  }catch{
   for(const stream of streams)if(!stream.response.destroyed&&!stream.response.writableEnded)stream.response.destroy();
- }finally{dispatcher.busy=false;}
+ }finally{observeSpatialDuration("dispatcher_poll",Date.now()-pollStartedAt);dispatcher.busy=false;}
 }
 function ensureWorldDispatcher(worldId:string):void{
  if(worldDispatchers.has(worldId))return;
@@ -293,7 +298,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     return;
   }
-  if (req.method === "GET" && req.url === "/health/live") {
+  if (req.method === "GET" && req.url === "/internal/metrics/spatial") {\n    const configured = process.env.SPATIAL_METRICS_TOKEN ?? "";\n    const authorization = req.headers.authorization;\n    const supplied = typeof authorization === "string" && authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";\n    const expectedBytes = Buffer.from(configured);\n    const suppliedBytes = Buffer.from(supplied);\n    if (!configured || expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes))\n      return json(res, configured ? 401 : 404, { error: configured ? "unauthenticated" : "not_found" });\n    res.setHeader("cache-control", "no-store");\n    return json(res, 200, spatialMetricsSnapshot({ activeWorlds: worldDispatchers.size, activeStreams: worldStreams.size }));\n  }\n  if (req.method === "GET" && req.url === "/health/live") {
     return json(res, 200, livenessPayload());
   }
   if (req.method === "GET" && req.url === "/health/ready") {
