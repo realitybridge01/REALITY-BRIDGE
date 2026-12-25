@@ -99,7 +99,7 @@ export function planSpatialRoomPath(
  for(const obstacle of obstacles){
   validateObstacle(obstacle);if(ids.has(obstacle.id))throw new Error("spatial_navigation_obstacle_duplicate_id");ids.add(obstacle.id);
   totalVertices+=obstacle.vertices.length-1;if(totalVertices>MAX_TOTAL_VERTICES)throw new Error("spatial_navigation_obstacle_vertex_limit_exceeded");
-  const lowestFeet=Math.min(request.origin.z,request.destination.z),highestFeet=Math.max(request.origin.z,request.destination.z);\n  if(lowestFeet+1.75<=obstacle.minZ||highestFeet>=obstacle.maxZ)continue;
+  const lowestFeet=Math.min(request.origin.z,request.destination.z),highestFeet=Math.max(request.origin.z,request.destination.z);\n  if(highestFeet+1.75<=obstacle.minZ||lowestFeet>=obstacle.maxZ)continue;
   inflated.push(inflateConvexRing(obstacle.vertices,radius+clearance));
  }
  if(pointBlocked(origin,inflated)||pointBlocked(destination,inflated))return{status:"endpoint_blocked",points:[],distanceM:0,expandedNodes:0};
