@@ -19,3 +19,9 @@ export function validateSpatialClientAck(input: unknown, highWater: string): Spa
     appliedMovementSequence: String(value.appliedMovementSequence),
   };
 }
+
+
+/** Only the empty-stream sentinel or an actual durable event cursor may be acknowledged. */
+export function isKnownSpatialAckCursor(cursor: string, exactEventCursor: string | null): boolean {
+  return cursor === "0" || exactEventCursor === cursor;
+}
