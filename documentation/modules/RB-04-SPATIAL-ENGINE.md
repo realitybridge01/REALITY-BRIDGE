@@ -447,3 +447,16 @@ El listener valida el JSON, UUID y cursor decimal antes de invocar el dispatcher
 **Límites:** PostgreSQL puede agrupar notificaciones iguales dentro de una transacción; el dispatcher siempre vuelve a consultar el high-water cursor y no depende de recibir una notificación por evento. Las notificaciones no sustituyen el registro append-only ni el cursor SSE. Cada réplica mantiene su dispatcher y su conjunto de sockets; el canal compartido solo comunica que hay cambios. La migración 031 debe aplicarse en la base de datos antes de esperar activación inmediata entre réplicas.
 
 **Estado de verificación:** migración, listener, integración del servidor y pruebas unitarias del parser están en `main`. La aplicación de la migración, la reconexión real y las pruebas multi-réplica siguen pendientes de ejecución en un entorno PostgreSQL.
+
+
+### RB-04.39 — Verificación de consistencia distribuida
+
+Se añade una ruta de recuperación inmediata: cuando una conexión PostgreSQL vuelve a completar `LISTEN rb_spatial_events`, el proceso despierta todos sus dispatchers de mundos activos. Esto cubre la ventana en que la réplica pudo perder notificaciones mientras estaba desconectada; la reconciliación vuelve a consultar el cursor durable y no intenta reproducir un payload perdido. El sondeo periódico de 500 ms permanece como respaldo incluso cuando el listener está conectado.
+
+La suite incorpora pruebas de integración PostgreSQL opcionales en `tests/spatial-event-notify-postgres.integration.test.mjs`. Con `DATABASE_URL` configurada, comprueban que dos conexiones distintas reciben una notificación confirmada y que una notificación emitida dentro de una transacción revertida no se entrega. Sin una base configurada, Node Test Runner marca esos casos como omitidos; no se debe interpretar un skip como validación de infraestructura.
+
+El aislamiento de presencia sigue aplicado en la consulta de reconciliación: el evento debe pertenecer a una membresía activa y la identidad receptora debe tener una membresía activa en el mismo `world_id` e `instance_id`. El filtro de identidad se parametriza como UUID y cada réplica solo emite a sus propios sockets. La notificación compartida no contiene datos de presencia y no autoriza por sí sola a consultar ni emitir datos.
+
+El listener utiliza una conexión dedicada del pool configurado. Con el tamaño actual del pool (`max: 5`), queda disponible una conexión menos para consultas ordinarias por proceso. La capacidad debe revisarse si aumentan la concurrencia o las necesidades de conexión.
+
+**Estado de verificación:** están añadidas las pruebas PostgreSQL de fan-out y rollback, pero no se han ejecutado contra una base real en esta sesión. La prueba de dos réplicas completas, la pérdida/reconexión de red y la consulta de aislamiento entre instancias siguen pendientes. La migración 031 continúa requiriendo aplicación explícita.
