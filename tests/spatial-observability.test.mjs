@@ -22,7 +22,7 @@ test("spatial duration metrics reject invalid values and calculate aggregates", 
   observeSpatialDuration("dispatcher_poll", 10);
   observeSpatialDuration("dispatcher_poll", 30);
   observeSpatialDuration("dispatcher_poll", Number.NaN);
-  const snapshot = spatialMetricsSnapshot({ activeWorlds: 0, activeStreams: 0 }) as any;
+  const snapshot = spatialMetricsSnapshot({ activeWorlds: 0, activeStreams: 0 });
   assert.deepEqual(snapshot.durations.dispatcher_poll, {
     count: 2, totalMs: 40, maxMs: 30, averageMs: 20,
   });
