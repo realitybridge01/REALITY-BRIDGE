@@ -37,4 +37,5 @@ test("invalid mass, geometry and non-finite vectors are rejected",()=>{
  assert.throws(()=>evaluateSupportStability({...base,massKg:0}),/invalid_support_stability_input/);
  assert.throws(()=>evaluateSupportStability({...base,supportPolygon:[{x:0,y:0},{x:0,y:0},{x:0,y:0}]}),/invalid_support_polygon/);
  assert.throws(()=>evaluateSupportStability({...base,impulse:{x:Infinity,y:0}}),/invalid_support_stability_input/);
+ assert.throws(()=>evaluateSupportStability({...base,supportPolygon:[{x:-.2,y:-.2},{x:.2,y:-.2},{x:0,y:0},{x:.2,y:.2},{x:-.2,y:.2}]}),/invalid_support_polygon/);
 });
