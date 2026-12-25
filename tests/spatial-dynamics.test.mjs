@@ -87,7 +87,7 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
  const fallen=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20}});
  const recovering=buildArticulatedBodyPose({state:"recovering",balance:0.45,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20}});
  const staggering=buildArticulatedBodyPose({state:"staggering",balance:0.72,impulseWorld,yawRadians:Math.PI/2,rootPosition:{x:10,y:20}});
- const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0,rootPosition:{x:10,y:20}});
+ const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0,rootPosition:{x:10,y:20},handAnchors:fallen.handAnchors});
  assert.ok(fallen.rootDrop>recovering.rootDrop);
  assert.ok(recovering.rootDrop>staggering.rootDrop);
  assert.ok(recovering.rootDrop>standing.rootDrop);
@@ -100,6 +100,10 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
  for(const pose of [fallen,recovering,staggering,standing])for(const [key,value] of Object.entries(pose))if(key!=="handAnchors")assert.ok(Number.isFinite(value));
   assert.ok(fallen.handAnchors&&recovering.handAnchors);
   assert.deepEqual(recovering.handAnchors,fallen.handAnchors);
+ const movedRoot=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:900,y:900},handAnchors:fallen.handAnchors});
+ assert.deepEqual(movedRoot.handAnchors,fallen.handAnchors);
+ const invalidStored=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20},handAnchors:{left:{elbow:{x:1e9,z:0},wrist:{x:0,z:0}},right:{elbow:{x:0,z:0},wrist:{x:0,z:0}}}});
+ assert.deepEqual(invalidStored.handAnchors,fallen.handAnchors);
   assert.equal(standing.handAnchors,null);
   assert.ok(Number.isFinite(fallen.handAnchors.left.wrist.x)&&Number.isFinite(fallen.handAnchors.right.wrist.z));
   assert.notEqual(fallen.handAnchors.left.wrist.x,fallen.handAnchors.right.wrist.x);
