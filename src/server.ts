@@ -126,21 +126,28 @@ function stopWorldDispatcherIfIdle(worldId:string):void{
  const dispatcher=worldDispatchers.get(worldId);
  if(dispatcher){clearInterval(dispatcher.timer);worldDispatchers.delete(worldId);}
 }
+function sharedWorldPresenceReads(worldId:string,streams:WorldStream[]):Map<string,ReturnType<typeof getWorldPresence>>{
+ const reads=new Map<string,ReturnType<typeof getWorldPresence>>();
+ for(const stream of streams)if(!reads.has(stream.identityId))reads.set(stream.identityId,getWorldPresence(worldId,stream.identityId));
+ return reads;
+}
 async function broadcastBodyState(event:{worldId:string;identityId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number;pose:import("./engines/spatial/dynamics.js").ArticulatedBodyPose}):Promise<void>{
  if(!event.avatarId)return;
  const streams=[...(worldStreamsByWorld.get(event.worldId)??[])].filter(stream=>!stream.response.destroyed);
  const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,pose:event.pose,occurredAt:new Date().toISOString()};
+ const reads=sharedWorldPresenceReads(event.worldId,streams);
  await Promise.all(streams.map(async stream=>{
-  try{const presence=await getWorldPresence(event.worldId,stream.identityId);if(!presence.some((p:any)=>p.avatar_id===event.avatarId))return;
+  try{const presence=await reads.get(stream.identityId)!;if(!presence.some((p:any)=>p.avatar_id===event.avatarId))return;
    emitWorldEvent(stream,"body-state",payload);
   }catch{}
  }));
 }
 async function broadcastWorldPresence(worldId: string): Promise<void> {
   const streams = [...(worldStreamsByWorld.get(worldId)??[])].filter((stream) => !stream.response.destroyed);
+  const reads=sharedWorldPresenceReads(worldId,streams);
   await Promise.all(streams.map(async (stream) => {
     try {
-      const presence = await getWorldPresence(worldId, stream.identityId);
+      const presence = await reads.get(stream.identityId)!;
       emitWorldEvent(stream,"presence",{presence});
     } catch {
       emitWorldEvent(stream,"unavailable",{});
