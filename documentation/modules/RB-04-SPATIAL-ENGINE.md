@@ -610,3 +610,18 @@ Se corrige el UPSERT de `rb_spatial_body_states`:
 La actualización de posición del actor, desplazamientos de contrapartes, secuencias, estados corporales, eventos espaciales y auditoría se ejecutan dentro de la misma transacción de `updateSpatialPresence`. La transición de recuperación y su evento `body.state_changed` también comparten una transacción en `advanceBodyRecovery`. Un error antes del commit revierte las escrituras de esa operación.
 
 **Límites:** esta revisión confirma el límite transaccional por inspección estática del repositorio y corrige la transición obsoleta de `staggering` a `standing`. No se ejecutaron pruebas, build, typecheck ni pruebas de concurrencia con PostgreSQL. La atomicidad declarada depende de que las tablas y triggers implicados permanezcan dentro de la misma base PostgreSQL y transacción.
+
+
+### RB-04.52 — Broad phase de colisiones y desplazamientos encadenados
+
+La consulta de cuerpos candidatos se amplía para cubrir no solo el contacto inicial del avatar que se mueve, sino también los cuerpos que pueden bloquear el desplazamiento transferido a una contraparte.
+
+- `COLLISION_BROADPHASE_RADIUS_METERS = 1.68` cubre el radio corporal combinado, el desplazamiento transferido máximo (0.12 m) y el radio necesario para detectar un tercer cuerpo en el destino.
+- `COLLISION_BROADPHASE_VERTICAL_METERS = 2 × BODY_HEIGHT_METERS` cubre contactos en cadena entre niveles verticales.
+- La consulta mantiene `ORDER BY id`, `FOR UPDATE` y el límite de 257 filas. Si hay más de 256 candidatos, la validación existente rechaza la operación en lugar de resolver con información parcial.
+- Se añade una comprobación posterior al solver: si el avatar que se mueve todavía se solapa con algún candidato tras los pases acotados, lanza `collision_resolution_incomplete`; la transacción revierte en vez de confirmar una posición solapada.
+- La prueba de tercer cuerpo se desplaza a una posición fuera del antiguo radio de consulta, pero dentro del nuevo volumen capaz de bloquear el empuje.
+
+La operación de movimiento continúa serializada con un advisory transaction lock por `world_id`, antes de bloquear filas de membresía. Esto evita que dos movimientos simultáneos del mismo mundo resuelvan usando el mismo estado anterior. El bloqueo es más amplio que una instancia: distintas instancias del mismo mundo también se serializan. Es una decisión conservadora de seguridad, con coste potencial de concurrencia.
+
+**Pendiente de validación:** build, typecheck, tests automatizados, prueba PostgreSQL con dos transacciones concurrentes y medición del impacto del radio ampliado en el límite de 256 candidatos. No se afirma todavía que las colisiones multiusuario estén certificadas en ejecución.
