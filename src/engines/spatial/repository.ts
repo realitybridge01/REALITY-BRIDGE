@@ -50,7 +50,10 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string}>(
    `SELECT id,identity_id,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,motion_state FROM rb_world_memberships
     WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND presence_mode='remote' AND id<>$3
-    ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
+      AND spatial_x BETWEEN $4 - 0.775 AND $4 + 0.775
+      AND spatial_y BETWEEN $5 - 0.775 AND $5 + 0.775
+      AND abs(spatial_z - $6) < 1.75
+    ORDER BY id LIMIT 257 FOR UPDATE`,[worldId,m.instance_id,m.id,x,y,z]);
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
    {x,y,z},
