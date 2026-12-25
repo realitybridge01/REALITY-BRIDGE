@@ -119,3 +119,57 @@ test("starting a replacement listener stops the previous connection",async()=>{
   assert.equal(secondReady,1);
   h.controller.close();
 });
+
+
+test("initial connection failure schedules a retry and recovers",async()=>{
+  const recovered=new FakeClient();
+  const h=harness([new Error("database_unavailable"),recovered]);
+  let ready=0;
+  h.controller.start(()=>ready++);
+  await flush();
+  assert.equal(h.metrics.connected,0);
+  assert.equal(h.metrics.retries,1);
+  assert.equal(h.timers.length,1);
+  assert.equal(h.timers[0].delayMs,3000);
+  h.timers[0].callback();
+  await flush();
+  assert.deepEqual(recovered.queries,["LISTEN rb_spatial_events"]);
+  assert.equal(ready,1);
+  assert.equal(h.metrics.connected,1);
+  h.controller.close();
+});
+
+test("LISTEN query failure releases the failed client and retries",async()=>{
+  const failed=new FakeClient();
+  failed.query=async(sql)=>{failed.queries.push(sql);throw new Error("listen_failed");};
+  const recovered=new FakeClient();
+  const h=harness([failed,recovered]);
+  let ready=0;
+  h.controller.start(()=>ready++);
+  await flush();
+  assert.deepEqual(failed.releases,[true]);
+  assert.equal(h.metrics.disconnected,1);
+  assert.equal(h.timers.length,1);
+  h.timers[0].callback();
+  await flush();
+  assert.deepEqual(recovered.queries,["LISTEN rb_spatial_events"]);
+  assert.equal(ready,1);
+  h.controller.close();
+});
+
+test("stale connection completion after listener replacement cannot activate old generation",async()=>{
+  let resolveFirst;
+  const late=()=>new Promise(resolve=>{resolveFirst=resolve;});
+  const current=new FakeClient();
+  const h=harness([late,current]);
+  let oldReady=0,newReady=0;
+  h.controller.start(()=>oldReady++);
+  await flush();
+  h.controller.start(()=>newReady++);
+  await flush();
+  resolveFirst(new FakeClient());
+  await flush();
+  assert.equal(oldReady,0);
+  assert.equal(newReady,1);
+  h.controller.close();
+});
