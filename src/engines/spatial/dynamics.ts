@@ -238,7 +238,7 @@ export interface ArticulatedBodyPose {
   rightLegLoad: number;
   footContactWeight: number;
   supportShiftX: number;
-  handAnchors: {left:{elbow:{x:number;z:number};wrist:{x:number;z:number}};right:{elbow:{x:number;z:number};wrist:{x:number;z:number}}} | null;
+  handAnchors: {left:{elbow:{x:number;z:number};wrist:{x:number;z:number}};right:{elbow:{x:number;z:number};wrist:{x:number;z:number}};feet?:{left:{x:number;z:number};right:{x:number;z:number}}} | null;
 }
 
 export interface ArticulatedBodyPoseInput {
@@ -340,6 +340,13 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     return {left:{elbow:point(-0.39,reach*0.48),wrist:point(-0.43,reach)},right:{elbow:point(0.39,reach*0.48),wrist:point(0.43,reach)},feet:{left:point(-0.14,0.12),right:point(0.14,0.12)}};
   })():null;
   const suppliedHandAnchors=validateHandSupportAnchors(input.handAnchors);
+  // Older persisted rows contain hand anchors only. Preserve those exact hand
+  // targets while backfilling the missing feet from the current authoritative root.
+  const resolvedHandAnchors = input.state === "fallen" || input.state === "recovering"
+    ? suppliedHandAnchors && generatedHandAnchors && !suppliedHandAnchors.feet
+      ? { ...suppliedHandAnchors, feet: generatedHandAnchors.feet }
+      : suppliedHandAnchors ?? generatedHandAnchors
+    : null;
   return {
     torsoPitch: Math.max(-1.2, Math.min(1.2, pose.torsoPitch * scale)),
     torsoRoll: Math.max(-0.65, Math.min(0.65, pose.torsoRoll * scale)),
@@ -359,6 +366,6 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rightLegLoad: Math.max(0,Math.min(1,pose.rightLegLoad)),
     footContactWeight: Math.max(0,Math.min(1,pose.footContactWeight)),
     supportShiftX: Math.max(-0.12,Math.min(0.12,pose.supportShiftX)),
-    handAnchors: input.state==="fallen"||input.state==="recovering"?(suppliedHandAnchors??generatedHandAnchors):null,
+    handAnchors: resolvedHandAnchors,
   };
 }
