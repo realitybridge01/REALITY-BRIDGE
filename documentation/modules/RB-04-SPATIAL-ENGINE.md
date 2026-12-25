@@ -557,3 +557,12 @@ La suite `tests/spatial-listener-lifecycle.test.mjs` utiliza clientes simulados 
 - reemplazo de un listener por otro.
 
 Estas pruebas ejercitan el controlador y el adaptador simulado; **no sustituyen** una prueba de PostgreSQL real ni simulan una caída TCP del servidor. No se ejecutaron build, typecheck o pruebas en este cambio. La validación de integración contra PostgreSQL configurado sigue pendiente.
+
+
+### RB-04.48 — Integración PostgreSQL del listener de producción
+
+Se agrega `tests/spatial-event-listener-postgres.integration.test.mjs`. Cuando existe `DATABASE_URL`, importa el adaptador compilado de producción (`dist/system/database.js`), inicia `startSpatialEventListener()`, espera el callback de conexión, publica un evento confirmado con `pg_notify('rb_spatial_events', ...)` desde una segunda conexión y comprueba que el handler recibe exactamente el `worldId` y el cursor decimal.
+
+El bloque `finally` detiene el listener, ejecuta `closeDatabase()` y cierra el pool publicador. Sin `DATABASE_URL`, el test se marca como omitido; no intenta abrir conexiones.
+
+La prueba verifica el recorrido PostgreSQL → listener real del adaptador → parser/dispatcher → handler, y el cierre ordenado. No verifica reconexión tras caída TCP, múltiples procesos de servidor ni aplicación de migraciones espaciales. **No se ejecutó en este cambio**, porque no se dispone de una conexión PostgreSQL de integración confirmada.
