@@ -183,7 +183,7 @@ if (canvas && fallback) {
           const legLoad=serverPose?Math.max(0,Math.min(1,Number(serverPose[side===-1?"leftLegLoad":"rightLegLoad"])||0))*serverPoseWeight:0;
           const footAnchors=serverPose?.handAnchors?.feet,footAnchor=side===-1?footAnchors?.left:footAnchors?.right;
           if(footAnchor&&Number.isFinite(footAnchor.x)&&Number.isFinite(footAnchor.z)){
-            const anchorWeight=Math.max(0,Math.min(1,legLoad));
+            const anchorWeight=serverPose?Math.max(0,Math.min(1,poseNumber("footContactWeight"))):0;
             foot.x=foot.x+(footAnchor.x-foot.x)*anchorWeight;
             foot.z=foot.z+(footAnchor.z-foot.z)*anchorWeight;
             foot.y=.055;
