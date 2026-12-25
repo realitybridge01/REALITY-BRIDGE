@@ -753,3 +753,14 @@ Limits are explicit: at most 32 obstacle polygons, 128 total obstacle vertices a
 **Boundary:** this is a pure, single-room path primitive. It does not yet combine room-local paths across RB-04.61 portal waypoints, consume persisted obstacle rows from the repository, route around cylindrical obstacles or wall segments, build a navmesh, steer an avatar, or execute movement. The caller must supply current room and obstacle geometry. It is not a replacement for authoritative collision checks during movement.
 
 **Validation status:** implementation and focused test cases are committed to `main` and fetched back for source verification. Build, TypeScript check, automated tests, database integration and runtime validation have not been executed in this environment.
+
+
+### RB-04.63 — Composed room-to-room navigation routes
+
+Adds `src/engines/spatial/navigation-route.ts` with `planSpatialNavigationRoute`. It composes the RB-04.61 portal approach/threshold/exit geometry with the RB-04.62 single-room pathfinder. For each room in the topological route, it calculates an interior path from the current position to that room's outgoing portal approach point; after the portal transition, the next room segment begins at the corresponding exit point. The final segment terminates at the requested destination.
+
+Callers supply current room, portal, wall and per-room convex obstacle geometry through `obstaclesByRoom`. The result includes ordered room segments, portal transitions, per-segment distance and expanded-node counts, and total interior path distance. A blocked endpoint or unavailable intra-room path fails closed instead of returning a fabricated route. Same-room requests use the same interior pathfinder without requiring portals.
+
+**Boundary:** this remains a pure planning composition. It does not load obstacle records from PostgreSQL, subscribe to door or obstacle changes, automatically replan, execute movement, or replace server-authoritative collision validation. The caller must refresh geometry and request a new plan after relevant world changes. Portal threshold crossing distance is not included in `totalDistanceM`; that value sums the room-local path segments only.
+
+**Validation status:** implementation and focused route-composition tests are committed to `main` and fetched back for source verification. Build, TypeScript check, automated tests, database integration and runtime validation have not been executed in this environment.
