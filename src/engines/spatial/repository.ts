@@ -131,7 +131,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
      otherMembershipId:contact.otherMembershipId,kind:contact.kind,normal:contact.normal,
      penetrationMeters:contact.penetration,position:{x,y,z},
      balance:actorStability.balance,bodyState:actorState,
-     stateDurationMs:actorStability.durationMs,impulse:actorBase.impulse,
+     stateDurationMs:actorDuration,impulse:actorBase.impulse,
      counterpartBodyState:targetState??"standing",
      counterpartBalance:targetStability?.balance??1,
      counterpartStateDurationMs:targetDuration,
