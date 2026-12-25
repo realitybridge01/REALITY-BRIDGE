@@ -2,8 +2,7 @@
 
 A persistent hybrid-reality platform connecting physical places, digital worlds, people, communities, and autonomous artificial identities.
 
-**Foundation status:** initial scaffold. This repository is the canonical source of truth for architecture, contracts, and implementation. This commit does not claim production-ready identity, simulation, economy, or AI autonomy.
-
+**Foundation status:** functional development prototype. The repository contains working implementation slices for identity/authentication, avatars, world creation and instances, spatial presence, a browser-based procedural 3D renderer, and server-sent presence/contact events. This is not a production-readiness claim: builds, automated test suites, database migration state, load behavior, and field safety still require explicit verification. The canonical implementation and architecture source is this repository.
 ## Product direction
 
 - A native digital universe plus representations of physical places.
@@ -64,19 +63,23 @@ A persistent hybrid-reality platform connecting physical places, digital worlds,
 
 ## First interactive web client
 
-The API serves a minimal browser client at `/` (also `/app`). It currently supports:
-- Register a human identity with a unique handle, optional email, and password (12–256 characters); registration creates the credential and first session atomically.
-- Sign in with an existing identity.
-- View and create avatars.
-- Discover published worlds.
-- Create and publish a world, create its first running instance, and enter it.
-- Re-enter an available running instance with an owned avatar.
+The API serves a browser client at `/` and `/app`. The current source includes:
+- Human registration and password authentication, with session creation and recovery flows.
+- Avatar creation, activation, profiles, and avatar presentation features.
+- World discovery, world creation/publication, instance creation, entry, and exit.
+- A procedural browser 3D renderer loaded from `/world-3d.js`.
+- Keyboard and touch movement controls for remote virtual presence.
+- Server-sent events for presence, contact reactions, and body-state updates.
+- Server-authoritative spatial movement, collision resolution, and bounded body-state transitions.
 
-This is an integration milestone, not a finished 3D client. It does not yet provide a 3D renderer, live multiplayer transport, movement controls, or native mobile clients. A PostgreSQL database with migrations 001–018 applied is required for the identity/avatar/world/social flows used by the client. Economy/payment functionality is not part of this milestone.
+**Actual limitations:** this is an early interactive 3D prototype, not a finished metaverse client. The avatar body is still rendered with procedural geometry and kinematic pose targets; it is not a production skeletal animation/asset pipeline or a full rigid-body physics simulation. There are no native Android/iOS application targets, AR/VR clients, planetary-scale region orchestration, or validated large-scale multiplayer operations in this milestone.
 
+The current runtime targets Node.js `>=22` and PostgreSQL and is developed natively without requiring Docker. Redis and NATS remain architectural integration targets, not dependencies declared by the current package manifest.
+
+The README's earlier migration range (001–018) describes the initial identity/avatar/world/social flows only. Spatial and mobility capabilities add later migrations. In particular, RB-04.27+ persistent hand/foot support anchors require migration `028_spatial_hand_support_anchors.sql` to be applied after the earlier migration chain. Migration files are not automatically applied by the application; verify the actual target database migration state before enabling the corresponding code.
 ## Security baseline
 
-Never commit credentials, private keys, real user data, or production secrets. Use environment variables and a local `.env` file (ignored by Git). Authentication must be implemented and reviewed before exposing account endpoints. All agent actions must pass server-side authorization and policy validation.
+Never commit credentials, private keys, real user data, or production secrets. Use environment variables and a local `.env` file (ignored by Git). Identity and authentication flows exist in the current implementation, but their production exposure still requires security review, migration verification, rate-limit review, and operational monitoring. All artificial-agent actions must pass server-side authorization and policy validation; agents cannot grant or expand their own permissions. Physical-presence safeguards are defensive controls, not a guarantee of pedestrian safety or proof of location.
 
 ## License
 
