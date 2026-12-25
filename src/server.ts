@@ -39,7 +39,7 @@ async function broadcastBodyState(event:{worldId:string;identityId:string;avatar
  const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,occurredAt:new Date().toISOString()};
  await Promise.all(streams.map(async stream=>{
   try{const presence=await getWorldPresence(event.worldId,stream.identityId);if(!presence.some((p:any)=>p.avatar_id===event.avatarId))return;
-   if(!stream.response.destroyed)stream.response.write("event: body-state\\ndata: "+JSON.stringify(payload)+"\\n\\n");
+   if(!stream.response.destroyed)stream.response.write("event: body-state\ndata: "+JSON.stringify(payload)+"\n\n");
   }catch{}
  }));
 }
