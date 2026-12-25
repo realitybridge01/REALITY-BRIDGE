@@ -37,6 +37,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
     try {
       client = await pool!.connect();
     } catch {
+      incrementSpatialMetric("listener_reconnects_scheduled");
       scheduleReconnect();
       return;
     }
@@ -44,20 +45,26 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
       client.release();
       return;
     }
-    spatialListenerClient = client;\n    incrementSpatialMetric("listener_connections");
+    spatialListenerClient = client;
+    incrementSpatialMetric("listener_connections");
     let disconnected = false;
     const disconnect = () => {
       if (disconnected) return;
       disconnected = true;
-      if (spatialListenerClient === client) spatialListenerClient = null;\n      incrementSpatialMetric("listener_disconnects");
+      if (spatialListenerClient === client) spatialListenerClient = null;
+      incrementSpatialMetric("listener_disconnects");
       try { client.release(true); } catch {}
+      incrementSpatialMetric("listener_reconnects_scheduled");
       scheduleReconnect();
     };
     client.on("notification", (message) => {
       if (message.channel !== "rb_spatial_events" || !message.payload) return;
       const event = parseSpatialEventNotification(message.payload);
       if (event) {
+        incrementSpatialMetric("listener_notifications");
         try { handler(event); } catch {}
+      } else {
+        incrementSpatialMetric("listener_invalid_notifications");
       }
     });
     client.on("error", disconnect);
