@@ -5,6 +5,7 @@ import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
 import {resolveBodyCollisions} from "./physics.js";
 import {calculateBodyBalanceResponse,constrainBodyLocomotion} from "./balance.js";
+import {evaluateServerBodyStability} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
 const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
 function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
@@ -76,11 +77,26 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   for(const contact of resolved.contacts){
    const approach=Math.max(0,(input.position!.x-Number(m.spatial_x))*contact.normal.x+(input.position!.y-Number(m.spatial_y))*contact.normal.y);
    const response=calculateBodyBalanceResponse(contact.penetration,approach,contact.normal);
-   contact.balance=response.balance;contact.bodyState=response.state;contact.stateDurationMs=response.durationMs;contact.impulse=response.impulse;
+   const elapsedSeconds=Math.max(0.05,Math.min(1,(Date.now()-new Date(m.spatial_updated_at).getTime())/1000));
+   const velocityWorld={x:Math.max(-4,Math.min(4,(input.position!.x-Number(m.spatial_x))/elapsedSeconds)),y:Math.max(-4,Math.min(4,(input.position!.y-Number(m.spatial_y))/elapsedSeconds))};
+   const q=m.rotation_w,rx=m.rotation_x,ry=m.rotation_y,rz=m.rotation_z;
+   const yaw=Math.atan2(2*(q*rz+rx*ry),1-2*(ry*ry+rz*rz));
+   const cosYaw=Math.cos(yaw),sinYaw=Math.sin(yaw);
+   const velocityLocal={x:velocityWorld.x*cosYaw+velocityWorld.y*sinYaw,y:-velocityWorld.x*sinYaw+velocityWorld.y*cosYaw};
+   const impulseMagnitude=Math.hypot(response.impulse.x,response.impulse.y);
+   const impulseWorld={x:response.impulse.x*48.75,y:response.impulse.y*48.75};
+   const impulseLocal={x:impulseWorld.x*cosYaw+impulseWorld.y*sinYaw,y:-impulseWorld.x*sinYaw+impulseWorld.y*cosYaw};
+   const stability=evaluateServerBodyStability({motionState:motionState==="running"?"running":motionState==="walking"?"walking":"stationary",
+    centerOfMass:{x:0,y:0},velocity:velocityLocal,impulse:impulseLocal,massKg:75,centerOfMassHeightM:0.95});
+   const severity={standing:0,staggering:1,fallen:2} as const;
+   const state=severity[stability.state]>severity[response.state as keyof typeof severity]?stability.state:response.state;
+   const combinedResponse={...response,state,durationMs:state==="fallen"?Math.max(response.durationMs,1800):state==="staggering"?Math.max(response.durationMs,480):response.durationMs};
+   contact.balance=state==="fallen"?Math.min(response.balance,0.28):state==="staggering"?Math.min(response.balance,0.72):response.balance;
+   contact.bodyState=combinedResponse.state;contact.stateDurationMs=combinedResponse.durationMs;contact.impulse=response.impulse;
    if(response.state!=="standing"){
     const persistBalance = async (membershipId:string,ix:number,iy:number) => db.query(
      "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),updated_at=now()",
-     [membershipId,response.balance,response.state,ix,iy,response.durationMs],
+     [membershipId,combinedResponse.balance,combinedResponse.state,ix,iy,combinedResponse.durationMs],
     );
     await persistBalance(m.id,response.impulse.x,response.impulse.y);
     const target=bodies.rows.find(body=>body.id===contact.otherMembershipId);
