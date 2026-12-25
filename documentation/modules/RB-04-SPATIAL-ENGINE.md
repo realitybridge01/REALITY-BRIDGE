@@ -530,3 +530,14 @@ Se agregan pruebas unitarias para:
 El callback de recuperación sigue iniciando `pollWorldDispatcher` para cada mundo local. La recuperación depende de la consulta durable de eventos y del snapshot de reconciliación; la notificación no se usa como transporte del estado.
 
 **Límite:** las pruebas cubren la enumeración y el aislamiento de fallos del fan-out, no la desconexión TCP real, el temporizador de reintento de tres segundos, la restauración de LISTEN ni dos procesos API simultáneos. No se ejecutaron build ni pruebas en esta sesión; las migraciones 029–033 continúan pendientes de aplicación/verificación en PostgreSQL.
+
+
+### RB-04.46 — Ciclo de vida del listener PostgreSQL
+
+El listener ahora conserva una única función de cierre activa. Si se inicia otra instancia, primero detiene la anterior, limpia su temporizador de reconexión y libera su conexión dedicada. Esto evita que una generación antigua permanezca escuchando mientras la nueva generación ya no puede completar su callback `onReady`.
+
+Se extraen predicados puros para comprobar que una generación sigue vigente y para impedir programar más de un reintento simultáneo. El cierre explícito y `closeDatabase()` invalidan las generaciones pendientes; si una llamada `pool.connect()` termina después del cierre o del reemplazo, la conexión obtenida se libera sin ejecutar `LISTEN` ni `onReady`.
+
+Se agregan tres pruebas unitarias para generación vigente, generación obsoleta y programación única del reintento.
+
+**Límite de verificación:** las pruebas cubren los predicados de control, no una conexión PostgreSQL simulada ni fallos TCP reales. No se ejecutaron build, typecheck ni pruebas en esta sesión. La reconexión real y el apagado del pool aún requieren prueba de integración con PostgreSQL.
