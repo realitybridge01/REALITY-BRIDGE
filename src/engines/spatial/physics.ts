@@ -1,5 +1,6 @@
 export interface BodyPosition { x: number; y: number; z: number }
 export interface NearbyBody { id: string; position: BodyPosition }
+export interface StaticCollisionObstacle { id: string; position: BodyPosition; radius: number; minZ: number; maxZ: number }
 export interface BodyContact {
   otherMembershipId: string;
   kind: "shoulder_brush" | "body_collision";
@@ -39,11 +40,22 @@ function isValidPosition(value: BodyPosition): boolean {
     && Math.abs(value.z) <= MAX_ABS_WORLD_COORDINATE;
 }
 
-function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string): void {
+function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string, obstacles: StaticCollisionObstacle[]): void {
   if (!isValidPosition(current) || !isValidPosition(proposed)
     || typeof selfId !== "string" || selfId.length < 1 || selfId.length > 128
     || !Array.isArray(nearby) || nearby.length > MAX_NEARBY_BODIES) {
     throw new Error("invalid_collision_input");
+  }
+  if (!Array.isArray(obstacles) || obstacles.length > 512) throw new Error("invalid_collision_input");
+  const obstacleIds = new Set<string>();
+  for (const obstacle of obstacles) {
+    if (!obstacle || typeof obstacle.id !== "string" || obstacle.id.length < 1 || obstacle.id.length > 128
+      || obstacleIds.has(obstacle.id) || !isValidPosition(obstacle.position)
+      || !Number.isFinite(obstacle.radius) || obstacle.radius <= 0 || obstacle.radius > 100
+      || !Number.isFinite(obstacle.minZ) || !Number.isFinite(obstacle.maxZ)
+      || obstacle.minZ >= obstacle.maxZ || obstacle.minZ < -MAX_ABS_WORLD_COORDINATE
+      || obstacle.maxZ > MAX_ABS_WORLD_COORDINATE) throw new Error("invalid_collision_input");
+    obstacleIds.add(obstacle.id);
   }
   const identifiers = new Set<string>();
   for (const body of nearby) {
@@ -65,8 +77,9 @@ export function resolveBodyCollisions(
   proposed: BodyPosition,
   nearby: NearbyBody[],
   selfId: string,
+  obstacles: StaticCollisionObstacle[] = [],
 ): CollisionResolution {
-  validateCollisionInput(current, proposed, nearby, selfId);
+  validateCollisionInput(current, proposed, nearby, selfId, obstacles);
   let position = { ...proposed };
   const contacts: BodyContact[] = [];
   const ordered = [...nearby].filter((body) => body.id !== selfId).sort((a, b) => a.id.localeCompare(b.id));
@@ -101,6 +114,22 @@ export function resolveBodyCollisions(
       }
       changed = true;
     }
+    for (const obstacle of obstacles) {
+      if (position.z >= obstacle.maxZ || position.z + BODY_HEIGHT_METERS <= obstacle.minZ) continue;
+      const dx = position.x - obstacle.position.x;
+      const dy = position.y - obstacle.position.y;
+      const distance = Math.hypot(dx, dy);
+      const minimum = BODY_RADIUS_METERS + obstacle.radius;
+      if (distance >= minimum + SEPARATION_EPSILON_METERS) continue;
+      const fallbackX = current.x - obstacle.position.x;
+      const fallbackY = current.y - obstacle.position.y;
+      const fallbackLength = Math.hypot(fallbackX, fallbackY);
+      const nx = distance > 1e-6 ? dx / distance : fallbackLength > 1e-6 ? fallbackX / fallbackLength : 1;
+      const ny = distance > 1e-6 ? dy / distance : fallbackLength > 1e-6 ? fallbackY / fallbackLength : 0;
+      position = { ...position, x: obstacle.position.x + nx * (minimum + SEPARATION_EPSILON_METERS),
+        y: obstacle.position.y + ny * (minimum + SEPARATION_EPSILON_METERS) };
+      changed = true;
+    }
     if (!changed) break;
   }
   // Never commit a result that still overlaps a candidate after the bounded solver passes.
@@ -108,6 +137,13 @@ export function resolveBodyCollisions(
     if (Math.abs(position.z - body.position.z) >= BODY_HEIGHT_METERS) continue;
     if (Math.hypot(position.x - body.position.x, position.y - body.position.y)
       < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS - 1e-6) {
+      throw new Error("collision_resolution_incomplete");
+    }
+  }
+  for (const obstacle of obstacles) {
+    if (position.z >= obstacle.maxZ || position.z + BODY_HEIGHT_METERS <= obstacle.minZ) continue;
+    if (Math.hypot(position.x - obstacle.position.x, position.y - obstacle.position.y)
+      < BODY_RADIUS_METERS + obstacle.radius + SEPARATION_EPSILON_METERS - 1e-6) {
       throw new Error("collision_resolution_incomplete");
     }
   }
@@ -135,6 +171,12 @@ export function resolveBodyCollisions(
     nextChain.add(bodyId);
     const destination = { x: from.x + dx, y: from.y + dy, z: from.z };
     if (Math.hypot(destination.x - initial.get(bodyId)!.x, destination.y - initial.get(bodyId)!.y) > maxPushPerBody + 1e-6) return false;
+    const blockedByStaticObstacle = obstacles.some((obstacle) => {
+      if (destination.z >= obstacle.maxZ || destination.z + BODY_HEIGHT_METERS <= obstacle.minZ) return false;
+      return Math.hypot(destination.x - obstacle.position.x, destination.y - obstacle.position.y)
+        < BODY_RADIUS_METERS + obstacle.radius + SEPARATION_EPSILON_METERS;
+    });
+    if (blockedByStaticObstacle) return false;
     const blockers = ordered.filter((other) => {
       if (other.id === bodyId) return false;
       const otherPosition = staged.get(other.id)!;
