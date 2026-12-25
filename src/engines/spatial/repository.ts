@@ -5,7 +5,7 @@ import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
 import {resolveBodyCollisions} from "./physics.js";
 import {calculateBodyBalanceResponse,constrainBodyLocomotion} from "./balance.js";
-import {evaluateServerBodyStability} from "./dynamics.js";
+import {evaluateContactBodyStability,buildArticulatedBodyPose} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
 const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
 function map(r:MembershipRow){return{id:r.id,worldId:r.world_id,instanceId:r.instance_id,identityId:r.identity_id,avatarId:r.avatar_id,presenceMode:r.presence_mode,position:{x:Number(r.spatial_x),y:Number(r.spatial_y),z:Number(r.spatial_z)},rotation:{x:Number(r.rotation_x),y:Number(r.rotation_y),z:Number(r.rotation_z),w:Number(r.rotation_w)},movementSequence:Number(r.movement_sequence),motionState:r.motion_state,updatedAt:r.spatial_updated_at.toISOString()};}
@@ -108,6 +108,11 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    contact.counterpartBalance=targetStability?.balance??1;
    contact.counterpartStateDurationMs=targetStability?.durationMs??0;
    contact.counterpartImpulse=targetStability?{x:-actorBase.impulse.x,y:-actorBase.impulse.y}:undefined;
+   contact.pose=buildArticulatedBodyPose({state:actorStability.state,balance:actorStability.balance,impulseWorld:actorImpulse,yawRadians:actorYaw});
+   contact.counterpartPose=targetStability&&target?buildArticulatedBodyPose({
+    state:targetStability.state,balance:targetStability.balance,
+    impulseWorld:{x:-actorImpulse.x,y:-actorImpulse.y},yawRadians:yawOf(target),
+   }):undefined;
    const persistBalance=async(membershipId:string,balance:number,state:"standing"|"staggering"|"fallen",ix:number,iy:number,durationMs:number)=>db.query(
     "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),updated_at=now()",
     [membershipId,balance,state,ix,iy,durationMs],
