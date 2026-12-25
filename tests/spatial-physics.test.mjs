@@ -162,3 +162,26 @@ test("collision push chain propagates through multiple bodies deterministically"
   }
  }
 });
+
+
+test("final push-chain arrangement keeps actor and displaced bodies separated",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:0},
+  {x:0.4,y:0,z:0},
+  [
+   {id:"target",position:{x:0,y:0,z:0}},
+   {id:"second",position:{x:-0.85,y:0,z:0}},
+   {id:"third",position:{x:-1.62,y:0,z:0}},
+  ],
+  "actor",
+ );
+ const finalBodies=result.displacements.map(item=>item.to);
+ for(const body of finalBodies){
+  assert.ok(Math.hypot(result.position.x-body.x,result.position.y-body.y)>=0.775-1e-6);
+ }
+ for(let i=0;i<finalBodies.length;i+=1){
+  for(let j=i+1;j<finalBodies.length;j+=1){
+   assert.ok(Math.hypot(finalBodies[i].x-finalBodies[j].x,finalBodies[i].y-finalBodies[j].y)>=0.775-1e-6);
+  }
+ }
+});
