@@ -720,3 +720,13 @@ Migration `037_spatial_rooms_and_topology.sql` introduces:
 **Current boundary:** this stage adds persistence and pure topology primitives, not a public room-management API, room editor, automatic room generation, navigation mesh, obstacle-aware pathfinding, or client-side room streaming. Runtime movement still uses the wall collision model; this room graph is not yet used to authorize movement between rooms. A room portal is traversable in the graph only when the referenced wall opening is open. The SQL view and new tables require migration 037 before use.
 
 **Rollout:** migrations 034–037 must be applied in order before deploying the corresponding spatial code. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed.
+
+### RB-04.60 — Room-aware topological navigation
+
+Adds `src/engines/spatial/navigation.ts` with `planSpatialNavigation`. The planner resolves the origin and destination positions against the bounded room volumes, rejects ambiguous room geometry through the existing room lookup, and builds a route only from portals whose current state is `open`.
+
+A successful result contains the ordered room IDs and the exact portal transition for each edge (portal ID, wall ID and opening index). It distinguishes same-room requests, endpoints outside room volumes, and disconnected rooms. The graph traversal is bounded to 512 rooms and 2,048 portal definitions and uses deterministic tie-breaking for equal-length routes.
+
+The planner is a pure, topological service. It does **not** calculate door-center waypoints, steering vectors, navmeshes, obstacle-aware geometric paths, movement commands, access permissions, or live door subscriptions. A caller must reload current portal state and replan after a door changes; this function does not cache routes or guarantee that a portal remains open after planning.
+
+**Validation status:** implementation and focused tests are committed to `main` and fetched back for content verification. Build, typecheck, automated tests and runtime/database validation have not been executed in this session.
