@@ -182,15 +182,18 @@ if (canvas && fallback) {
           const foot={x:worldFootX,y:.055+lift,z:worldFootZ};
           const legLoad=serverPose?Math.max(0,Math.min(1,Number(serverPose[side===-1?"leftLegLoad":"rightLegLoad"])||0))*serverPoseWeight:0;
           const footAnchors=serverPose?.handAnchors?.feet,footAnchor=side===-1?footAnchors?.left:footAnchors?.right;
+          let authoritativeFootSupport=false;
           if(footAnchor&&Number.isFinite(footAnchor.x)&&Number.isFinite(footAnchor.z)){
             const anchorWeight=serverPose?Math.max(0,Math.min(1,poseNumber("footContactWeight"))):0;
+            authoritativeFootSupport=anchorWeight>0;
             foot.x=foot.x+(footAnchor.x-foot.x)*anchorWeight;
             foot.z=foot.z+(footAnchor.z-foot.z)*anchorWeight;
             foot.y=.055;
           }
-          if(planted&&!lock.planted){const anchorX=side*.14+comShiftX+Math.sign(stride||1)*.24,anchorZ=.12+Math.sign(stride||1)*.10;lock.x=x+rx+anchorX*Math.cos(yaw)+anchorZ*Math.sin(yaw);lock.z=z+rz-anchorX*Math.sin(yaw)+anchorZ*Math.cos(yaw);}
-          if(planted){foot.x=lock.x;foot.y=.055;foot.z=lock.z;}
-          lock.planted=planted;lock.lastSeen=time;
+          // Server-owned support anchors take precedence over client-local gait locks.
+          if(!authoritativeFootSupport&&planted&&!lock.planted){const anchorX=side*.14+comShiftX+Math.sign(stride||1)*.24,anchorZ=.12+Math.sign(stride||1)*.10;lock.x=x+rx+anchorX*Math.cos(yaw)+anchorZ*Math.sin(yaw);lock.z=z+rz-anchorX*Math.sin(yaw)+anchorZ*Math.cos(yaw);}
+          if(!authoritativeFootSupport&&planted){foot.x=lock.x;foot.y=.055;foot.z=lock.z;}
+          lock.planted=!authoritativeFootSupport&&planted;lock.lastSeen=time;
           if(walkWeight<.02){lock.planted=false;}
           const kneeFlex=serverPose?poseNumber(side===-1?"leftKneeFlex":"rightKneeFlex")+legLoad*.18:0;
           const ankle={x:foot.x-.10*sy+kneeFlex*.075*cy,y:Math.max(.075,foot.y+.04),z:foot.z-.10*cy-kneeFlex*.075*sy};
