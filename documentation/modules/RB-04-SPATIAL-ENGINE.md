@@ -308,3 +308,11 @@ La migración `database/migrations/028_spatial_hand_support_anchors.sql` añade 
 Los anclajes se guardan junto con el estado de equilibrio cuando ocurre una caída. En impactos posteriores, el servidor bloquea y lee el estado corporal de ambos participantes; si siguen en `fallen` o `recovering`, reutiliza los mismos anclajes en lugar de calcular otros desde la nueva posición. La recuperación también conserva los anclajes al entrar en `recovering` y los elimina al completar `standing`. Las instantáneas de presencia leen el mismo JSONB, por lo que una reconexión recibe los anclajes persistidos.
 
 **Orden de despliegue:** aplicar primero la migración 028 y después desplegar el código que consulta la nueva columna. La migración no se ejecuta automáticamente desde esta modificación del repositorio. No se han ejecutado build, typecheck, pruebas automatizadas ni validación de concurrencia en base de datos.
+
+### RB-04.28 — Transferencia de carga entre manos y piernas
+
+`ArticulatedBodyPose` ahora incluye objetivos server-owned para `leftHandLoad`, `rightHandLoad`, `leftLegLoad`, `rightLegLoad` y `supportShiftX`. En `fallen`, ambas manos reciben carga de apoyo distribuida según el lado del impulso, mientras las piernas mantienen una contribución baja. En `recovering`, la carga de las manos disminuye y la contribución de ambas piernas aumenta; `standing` deja la carga en las piernas y elimina la carga de las manos. Todos los valores se acotan antes de enviarse al cliente.
+
+El renderer utiliza la distribución lateral para graduar por separado el acercamiento de cada brazo a su anclaje, desplaza el torso y la cadera hacia el lado de apoyo y añade una flexión limitada a las rodillas según la carga de las piernas. La transición visual sigue la ventana temporal de la pose recibida; los puntos de las muñecas persisten en sus coordenadas mundiales durante el apoyo.
+
+**Límites:** estos valores son objetivos cinemáticos heurísticos, no fuerzas medidas ni una solución de equilibrio estático. No se calcula todavía el centro de presión, la fricción, la reacción del suelo, el torque articular ni la carga real soportada por cada extremidad. La contribución de piernas se representa mediante desplazamiento corporal y flexión visual, sin solver de contacto pie-suelo. No se han ejecutado build, typecheck ni pruebas automatizadas en esta etapa.
