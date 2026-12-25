@@ -75,12 +75,13 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
   const minimumCursor=behind.reduce((minimum,stream)=>BigInt(stream.cursor)<minimum?BigInt(stream.cursor):minimum,BigInt(behind[0]!.cursor)).toString();
   const identities=[...new Set(behind.map(stream=>stream.identityId))];
   const changed=await getDatabasePool().query<{identity_id:string;cursor:string}>("SELECT own.identity_id,MAX(e.id)::text AS cursor FROM rb_spatial_events e JOIN rb_world_memberships subject ON subject.id=e.membership_id AND subject.membership_state='active' JOIN rb_world_memberships own ON own.world_id=subject.world_id AND own.instance_id=subject.instance_id AND own.identity_id=ANY($4::uuid[]) AND own.membership_state='active' WHERE e.world_id=$1 AND e.id>$2 AND e.id<=$3 GROUP BY own.identity_id",[worldId,minimumCursor,highWater,identities]);
-  const changedByIdentity=new Map(changed.rows.map(row=>[row.identity_id,row.cursor]));
+  const changedByIdentity=new Map<string,string>();
+  for(const row of changed.rows)changedByIdentity.set(row.identity_id,row.cursor);
   const targets=planSpatialReconciliation(behind.map(stream=>({identityId:stream.identityId,cursor:stream.cursor})),highWater,changedByIdentity);
-  const targetByStream=new Map(behind.map((stream,index)=>[stream,targets[index]]));
   const snapshots=new Map<string,Promise<unknown>>();
-  for(const stream of behind){
-   const target=targetByStream.get(stream);
+  for(let index=0;index<behind.length;index++){
+   const stream=behind[index]!;
+   const target=targets[index];
    stream.cursor=highWater;
    if(stream.response.destroyed||stream.response.writableEnded)continue;
    if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
