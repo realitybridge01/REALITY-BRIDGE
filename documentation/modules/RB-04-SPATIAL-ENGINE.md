@@ -471,3 +471,14 @@ El endpoint `GET /internal/metrics/spatial` requiere un secreto configurado en `
 La instrumentación no añade Redis, NATS ni dependencias. Las métricas son locales a cada proceso y se reinician con él; no son un almacén histórico ni sustituyen un sistema de telemetría persistente. Se agregan pruebas unitarias de contadores, agregados de duración, gauges y ausencia de etiquetas de identidad/ubicación.
 
 **Estado de verificación:** código y pruebas incorporados en `main`; no se afirma ejecución de build, typecheck ni pruebas en este entorno. Para consultar el endpoint en un despliegue se debe configurar `SPATIAL_METRICS_TOKEN` como secreto de entorno. No se ha probado la ruta contra un servidor activo.
+
+
+### RB-04.41 — Latencia de entrega y sincronización entre réplicas
+
+La migración `032_spatial_event_recorded_at.sql` añade `recorded_at` a `rb_spatial_events`, con valor predeterminado `clock_timestamp()`. Es una marca de tiempo de inserción en la base de datos; no representa exactamente el instante de commit, por lo que la medición incluye también el tiempo que la transacción permanezca abierta después de insertar el evento.
+
+El dispatcher obtiene la marca de tiempo más reciente de los eventos visibles para cada identidad receptora y mide el intervalo hasta escribir el snapshot reconciliado en su stream SSE. También registra por separado el intervalo entre la recepción local de una notificación PostgreSQL y el inicio del polling correspondiente. Las métricas son agregadas por proceso y no conservan IDs de mundo o identidad.
+
+Se añaden los agregados `event_to_sse_write` y `notification_to_poll` (cantidad, total, máximo y promedio), además de pruebas para timestamps inválidos/futuros y medición independiente de la notificación. Esto permite observar la demora desde el registro del evento hasta su entrega SSE y distinguirla del despertar del dispatcher.
+
+**Límites:** la latencia medida termina en la escritura al socket del servidor, no en la recepción ni renderizado del dispositivo cliente. No es una medición de latencia de red extremo a extremo. La migración 032 debe aplicarse antes de desplegar este código; no se ha aplicado ni verificado en una base real. Tampoco se han ejecutado build, typecheck o pruebas automatizadas en este entorno.
