@@ -764,3 +764,15 @@ Callers supply current room, portal, wall and per-room convex obstacle geometry 
 **Boundary:** this remains a pure planning composition. It does not load obstacle records from PostgreSQL, subscribe to door or obstacle changes, automatically replan, execute movement, or replace server-authoritative collision validation. The caller must refresh geometry and request a new plan after relevant world changes. Portal threshold crossing distance is not included in `totalDistanceM`; that value sums the room-local path segments only.
 
 **Validation status:** implementation and focused route-composition tests are committed to `main` and fetched back for source verification. Build, TypeScript check, automated tests, database integration and runtime validation have not been executed in this environment.
+
+### RB-04.64 — Persisted spatial navigation geometry loader
+
+Adds `src/engines/spatial/navigation-repository.ts` with `loadPersistedSpatialNavigationGeometry(worldId, instanceId)`. It opens a read-only repeatable-read transaction, confirms that the requested runtime instance belongs to the supplied world, and loads one consistent snapshot of active rooms, walls, room portals, convex static polygons and static collision cylinders. Every geometry query is constrained by both `world_id` and `instance_id`; cross-instance geometry is not merged.
+
+The loader enforces hard row limits before returning a snapshot: 512 rooms, 2,048 portals, 256 walls and 32 combined static obstacles, plus 128 total obstacle vertices. Overflow, malformed JSON geometry, invalid opening states, missing portal references or invalid room topology fail closed. Closed openings remain represented in the portal records so the route planner can report a closed portal rather than silently treating it as traversable.
+
+Persisted cylinders are conservatively converted to circumscribed 16-sided convex footprints, so their planned clearance does not understate the stored radius. Instance-wide obstacles are supplied to each room-local path request; the pathfinder's vertical-span filter excludes obstacles outside the movement elevation.
+
+**Boundary:** this is a database snapshot loader, not a public route endpoint or movement executor. The caller still has to invoke `planSpatialNavigationRoute` with the returned geometry, authorize access to the world/instance, and re-fetch/replan after geometry changes. Obstacles are currently instance-scoped rather than room-owned, so each room receives the same bounded obstacle set. No migration is introduced.
+
+**Validation status:** source was committed to `main` and fetched back from GitHub for content verification. Build, TypeScript check, automated tests, database integration and runtime validation have not been executed in this session.
