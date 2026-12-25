@@ -41,14 +41,14 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number;displacedPosition?:{x:number;y:number;z:number};displacedMovementSequence?:number}>=[];
  if(input.mode==="remote"){
   if(!input.position)throw new Error("position_required");
-  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering";support_anchors:unknown}>("SELECT body_state,support_anchors FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[m.id]);
+  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering";support_anchors:unknown;state_until:Date|null}>("SELECT body_state,support_anchors,state_until FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[m.id]);
   const limited=constrainBodyLocomotion(bodyState.rows[0]?.body_state??"standing",{x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},input.position,motionState);
   x=limited.position.x;y=limited.position.y;z=limited.position.z;motionState=limited.motionState;
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
-  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string;support_anchors:unknown}>(
-   `SELECT m.id,m.identity_id,m.spatial_x,m.spatial_y,m.spatial_z,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.motion_state,s.support_anchors FROM rb_world_memberships m LEFT JOIN rb_spatial_body_states s ON s.membership_id=m.id
+  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string;support_anchors:unknown;body_state:"standing"|"staggering"|"fallen"|"recovering"|null;state_until:Date|null}>(
+   `SELECT m.id,m.identity_id,m.spatial_x,m.spatial_y,m.spatial_z,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.motion_state,s.support_anchors,s.body_state,s.state_until FROM rb_world_memberships m LEFT JOIN rb_spatial_body_states s ON s.membership_id=m.id
     WHERE m.world_id=$1 AND m.instance_id=$2 AND m.membership_state='active' AND m.presence_mode='remote' AND m.id<>$3
     ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
   const resolved=resolveBodyCollisions(
@@ -100,35 +100,41 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
      baseState:targetBase.state,baseBalance:targetBase.balance,baseDurationMs:targetBase.durationMs,
     });
    }
+   const actorExisting=bodyState.rows[0],actorExistingActive=!!actorExisting?.state_until&&new Date(actorExisting.state_until).getTime()>Date.now();
+   const actorState=actorExistingActive&&(actorExisting?.body_state==="fallen"||actorExisting?.body_state==="recovering")?(actorStability.state==="fallen"?"fallen":actorExisting.body_state):actorStability.state;
+   const actorDuration=actorExistingActive&&actorState===actorExisting?.body_state?Math.max(0,new Date(actorExisting.state_until!).getTime()-Date.now()):actorStability.durationMs;
+   const targetExistingActive=!!target?.state_until&&new Date(target.state_until).getTime()>Date.now();
+   const targetState=targetStability&&targetExistingActive&&(target?.body_state==="fallen"||target?.body_state==="recovering")?(targetStability.state==="fallen"?"fallen":target.body_state):targetStability?.state;
+   const targetDuration=targetStability&&targetExistingActive&&targetState===target?.body_state?Math.max(0,new Date(target!.state_until!).getTime()-Date.now()):targetStability?.durationMs??0;
    contact.balance=actorStability.balance;
-   contact.bodyState=actorStability.state;
-   contact.stateDurationMs=actorStability.durationMs;
+   contact.bodyState=actorState;
+   contact.stateDurationMs=actorDuration;
    contact.impulse=actorBase.impulse;
-   contact.counterpartBodyState=targetStability?.state??"standing";
+   contact.counterpartBodyState=targetState??"standing";
    contact.counterpartBalance=targetStability?.balance??1;
-   contact.counterpartStateDurationMs=targetStability?.durationMs??0;
+   contact.counterpartStateDurationMs=targetDuration;
    contact.counterpartImpulse=targetStability?{x:-actorBase.impulse.x,y:-actorBase.impulse.y}:undefined;
-   contact.pose=buildArticulatedBodyPose({state:actorStability.state,balance:actorStability.balance,impulseWorld:actorImpulse,yawRadians:actorYaw,rootPosition:{x,y},handAnchors:bodyState.rows[0]?.support_anchors});
+   contact.pose=buildArticulatedBodyPose({state:actorState,balance:actorStability.balance,impulseWorld:actorImpulse,yawRadians:actorYaw,rootPosition:{x,y},handAnchors:bodyState.rows[0]?.support_anchors});
    contact.counterpartPose=targetStability&&target?buildArticulatedBodyPose({
-    state:targetStability.state,balance:targetStability.balance,
+    state:targetState??"standing",balance:targetStability.balance,
     impulseWorld:{x:-actorImpulse.x,y:-actorImpulse.y},yawRadians:yawOf(target),rootPosition:{x:Number(contact.displacedPosition?.x??target.spatial_x),y:Number(contact.displacedPosition?.y??target.spatial_y)},handAnchors:target.support_anchors,
    }):undefined;
-   const persistBalance=async(membershipId:string,balance:number,state:"standing"|"staggering"|"fallen",ix:number,iy:number,durationMs:number,anchors:ReturnType<typeof buildArticulatedBodyPose>["handAnchors"])=>db.query(
+   const persistBalance=async(membershipId:string,balance:number,state:"standing"|"staggering"|"fallen"|"recovering",ix:number,iy:number,durationMs:number,anchors:ReturnType<typeof buildArticulatedBodyPose>["handAnchors"])=>db.query(
     "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,support_anchors,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,$7::jsonb,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),support_anchors=EXCLUDED.support_anchors,updated_at=now()",
     [membershipId,balance,state,ix,iy,durationMs,anchors?JSON.stringify(anchors):null],
    );
-   if(actorStability.state!=="standing")await persistBalance(m.id,actorStability.balance,actorStability.state,actorBase.impulse.x,actorBase.impulse.y,actorStability.durationMs,contact.pose?.handAnchors??null);
-   if(target&&targetStability&&targetStability.state!=="standing")await persistBalance(target.id,targetStability.balance,targetStability.state,-actorBase.impulse.x,-actorBase.impulse.y,targetStability.durationMs,contact.counterpartPose?.handAnchors??null);
+   if(actorState!=="standing")await persistBalance(m.id,actorStability.balance,actorState,actorBase.impulse.x,actorBase.impulse.y,actorDuration,contact.pose?.handAnchors??null);
+   if(target&&targetStability&&targetState&&targetState!=="standing")await persistBalance(target.id,targetStability.balance,targetState,-actorBase.impulse.x,-actorBase.impulse.y,targetDuration,contact.counterpartPose?.handAnchors??null);
    await db.query(
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
     [worldId,m.id,identityId,JSON.stringify({
      otherMembershipId:contact.otherMembershipId,kind:contact.kind,normal:contact.normal,
      penetrationMeters:contact.penetration,position:{x,y,z},
-     balance:actorStability.balance,bodyState:actorStability.state,
+     balance:actorStability.balance,bodyState:actorState,
      stateDurationMs:actorStability.durationMs,impulse:actorBase.impulse,
-     counterpartBodyState:targetStability?.state??"standing",
+     counterpartBodyState:targetState??"standing",
      counterpartBalance:targetStability?.balance??1,
-     counterpartStateDurationMs:targetStability?.durationMs??0,
+     counterpartStateDurationMs:targetDuration,
      counterpartImpulse:targetStability?{x:-actorBase.impulse.x,y:-actorBase.impulse.y}:null,
     })],
    );
