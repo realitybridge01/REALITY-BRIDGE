@@ -36,3 +36,22 @@ export async function getAuthorizedSpatialNavigationRoute(input:{
  });
  return{authorized:true,route,geometryRevision:geometry.geometryRevision};
 }
+
+
+export type SpatialNavigationExecutionValidation =
+ | {valid:true;geometryRevision:string}
+ | {valid:false;reason:"active_instance_membership_required"|"spatial_navigation_geometry_changed";geometryRevision?:string};
+
+/** Read-only preflight: verifies active instance membership and route snapshot freshness. */
+export async function validateSpatialNavigationExecution(input:{worldId:string;instanceId:string;identityId:string;expectedGeometryRevision:string}):Promise<SpatialNavigationExecutionValidation>{
+ const {worldId,instanceId,identityId,expectedGeometryRevision}=input;
+ if(!worldId||!instanceId||!identityId||typeof expectedGeometryRevision!=="string"||!/^[a-f0-9]{64}$/.test(expectedGeometryRevision))throw new Error("spatial_navigation_request_invalid");
+ try{
+  const geometry=await loadPersistedSpatialNavigationGeometry(worldId,instanceId,identityId);
+  if(geometry.geometryRevision!==expectedGeometryRevision)return{valid:false,reason:"spatial_navigation_geometry_changed",geometryRevision:geometry.geometryRevision};
+  return{valid:true,geometryRevision:geometry.geometryRevision};
+ }catch(error){
+  if(error instanceof Error&&error.message==="spatial_navigation_membership_required")return{valid:false,reason:"active_instance_membership_required"};
+  throw error;
+ }
+}
