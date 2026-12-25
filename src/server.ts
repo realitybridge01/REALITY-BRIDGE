@@ -478,13 +478,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(!acknowledgement){incrementSpatialMetric("client_ack_rejected");return json(res,400,{error:"spatial_client_ack_invalid"});}
         const membership=await getDatabasePool().query("SELECT 1 FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' LIMIT 1",[id,session.identityId]);
         if(!membership.rowCount){incrementSpatialMetric("client_ack_rejected");return json(res,409,{error:"active_world_membership_required"});}
-        const event=await getDatabasePool().query<{recorded_at:string|null}>("SELECT MAX(recorded_at)::text AS recorded_at FROM rb_spatial_events WHERE world_id=$1 AND id<=$2",[id,acknowledgement.cursor]);
+        const event=await getDatabasePool().query<{recorded_at:string|null}>("SELECT recorded_at::text AS recorded_at FROM rb_spatial_events WHERE world_id=$1 AND id<=$2 ORDER BY id DESC LIMIT 1",[id,acknowledgement.cursor]);
         await getDatabasePool().query(
           `INSERT INTO rb_spatial_client_acknowledgements (world_id,identity_id,session_id,cursor,applied_movement_sequence)
            VALUES ($1,$2,$3,$4,$5)
            ON CONFLICT (world_id,identity_id,session_id) DO UPDATE
            SET cursor=GREATEST(rb_spatial_client_acknowledgements.cursor,EXCLUDED.cursor),
-               applied_movement_sequence=GREATEST(rb_spatial_client_acknowledgements.applied_movement_sequence,EXCLUDED.applied_movement_sequence),
+               applied_movement_sequence=CASE WHEN EXCLUDED.cursor>=rb_spatial_client_acknowledgements.cursor THEN EXCLUDED.applied_movement_sequence ELSE rb_spatial_client_acknowledgements.applied_movement_sequence END,
                acknowledged_at=clock_timestamp()`,
           [id,session.identityId,session.sessionId,acknowledgement.cursor,acknowledgement.appliedMovementSequence],
         );
