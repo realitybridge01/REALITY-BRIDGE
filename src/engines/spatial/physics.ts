@@ -1,6 +1,8 @@
 export interface BodyPosition { x: number; y: number; z: number }
 export interface NearbyBody { id: string; position: BodyPosition }
 export interface StaticCollisionObstacle { id: string; position: BodyPosition; radius: number; minZ: number; maxZ: number }
+export interface StaticCollisionPolygon { id: string; vertices: Array<{x:number;y:number}>; minZ:number; maxZ:number }
+
 export interface BodyContact {
   otherMembershipId: string;
   kind: "shoulder_brush" | "body_collision";
@@ -40,7 +42,25 @@ function isValidPosition(value: BodyPosition): boolean {
     && Math.abs(value.z) <= MAX_ABS_WORLD_COORDINATE;
 }
 
-function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string, obstacles: StaticCollisionObstacle[]): void {
+function nearestPolygonBoundary(point:{x:number;y:number},vertices:Array<{x:number;y:number}>){
+ let best={x:0,y:0,distance:Infinity};
+ for(let i=0;i<vertices.length-1;i++){
+  const a=vertices[i],b=vertices[i+1],dx=b.x-a.x,dy=b.y-a.y;
+  const t=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy)));
+  const x=a.x+t*dx,y=a.y+t*dy,distance=Math.hypot(point.x-x,point.y-y);
+  if(distance<best.distance)best={x,y,distance};
+ }
+ return best;
+}
+function pointInsidePolygon(point:{x:number;y:number},vertices:Array<{x:number;y:number}>):boolean{
+ let inside=false;
+ for(let i=0,j=vertices.length-2;i<vertices.length-1;j=i++){
+  const a=vertices[i],b=vertices[j];
+  if(((a.y>point.y)!==(b.y>point.y))&&(point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x))inside=!inside;
+ }
+ return inside;
+}
+function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string, obstacles: StaticCollisionObstacle[], polygons: StaticCollisionPolygon[]): void {
   if (!isValidPosition(current) || !isValidPosition(proposed)
     || typeof selfId !== "string" || selfId.length < 1 || selfId.length > 128
     || !Array.isArray(nearby) || nearby.length > MAX_NEARBY_BODIES) {
@@ -56,6 +76,33 @@ function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, n
       || obstacle.minZ >= obstacle.maxZ || obstacle.minZ < -MAX_ABS_WORLD_COORDINATE
       || obstacle.maxZ > MAX_ABS_WORLD_COORDINATE) throw new Error("invalid_collision_input");
     obstacleIds.add(obstacle.id);
+  }
+  if (!Array.isArray(polygons) || polygons.length > 256) throw new Error("invalid_collision_input");
+  const polygonIds = new Set<string>();
+  for (const polygon of polygons) {
+    if (!polygon || typeof polygon.id !== "string" || polygon.id.length < 1 || polygon.id.length > 128
+      || obstacleIds.has(polygon.id) || polygonIds.has(polygon.id)
+      || !Array.isArray(polygon.vertices) || polygon.vertices.length < 4 || polygon.vertices.length > 129
+      || !Number.isFinite(polygon.minZ) || !Number.isFinite(polygon.maxZ)
+      || polygon.minZ >= polygon.maxZ || polygon.minZ < -MAX_ABS_WORLD_COORDINATE
+      || polygon.maxZ > MAX_ABS_WORLD_COORDINATE) throw new Error("invalid_collision_input");
+    polygonIds.add(polygon.id);
+    let sign = 0;
+    for (let i=0;i<polygon.vertices.length;i++) {
+      const point=polygon.vertices[i], next=polygon.vertices[(i+1)%polygon.vertices.length];
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)
+        || Math.abs(point.x)>MAX_ABS_WORLD_COORDINATE || Math.abs(point.y)>MAX_ABS_WORLD_COORDINATE
+        || Math.hypot(next.x-point.x,next.y-point.y)<1e-6) throw new Error("invalid_collision_input");
+      const after=polygon.vertices[(i+2)%polygon.vertices.length];
+      const cross=(next.x-point.x)*(after.y-next.y)-(next.y-point.y)*(after.x-next.x);
+      if (Math.abs(cross)>1e-8) {
+        const currentSign=Math.sign(cross);
+        if (sign!==0 && currentSign!==sign) throw new Error("invalid_collision_input");
+        sign=currentSign;
+      }
+    }
+    if (sign===0 || polygon.vertices[0].x!==polygon.vertices[polygon.vertices.length-1].x
+      || polygon.vertices[0].y!==polygon.vertices[polygon.vertices.length-1].y) throw new Error("invalid_collision_input");
   }
   const identifiers = new Set<string>();
   for (const body of nearby) {
@@ -133,6 +180,25 @@ export function resolveBodyCollisions(
         y: obstacle.position.y + ny * (minimum + SEPARATION_EPSILON_METERS) };
       changed = true;
     }
+    for (const polygon of polygons) {
+      if (position.z >= polygon.maxZ || position.z + BODY_HEIGHT_METERS <= polygon.minZ) continue;
+      const nearest=nearestPolygonBoundary(position,polygon.vertices);
+      const inside=pointInsidePolygon(position,polygon.vertices);
+      if (!inside && nearest.distance >= BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS) continue;
+      const startNearest=nearestPolygonBoundary(current,polygon.vertices);
+      let nx=position.x-nearest.x,ny=position.y-nearest.y,length=Math.hypot(nx,ny);
+      if (!inside && startNearest.distance > BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS) {
+        nx=current.x-startNearest.x;ny=current.y-startNearest.y;length=Math.hypot(nx,ny);
+      }
+      if (length<1e-6) {
+        const cx=polygon.vertices.slice(0,-1).reduce((sum,p)=>sum+p.x,0)/(polygon.vertices.length-1);
+        const cy=polygon.vertices.slice(0,-1).reduce((sum,p)=>sum+p.y,0)/(polygon.vertices.length-1);
+        nx=nearest.x-cx;ny=nearest.y-cy;length=Math.hypot(nx,ny)||1;
+      }
+      position={...position,x:nearest.x+nx/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS),
+        y:nearest.y+ny/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS)};
+      changed=true;
+    }
     if (!changed) break;
   }
   // Never commit a result that still overlaps a candidate after the bounded solver passes.
@@ -149,6 +215,12 @@ export function resolveBodyCollisions(
       < BODY_RADIUS_METERS + obstacle.radius + SEPARATION_EPSILON_METERS - 1e-6) {
       throw new Error("collision_resolution_incomplete");
     }
+  }
+  for (const polygon of polygons) {
+    if (position.z >= polygon.maxZ || position.z + BODY_HEIGHT_METERS <= polygon.minZ) continue;
+    const nearest=nearestPolygonBoundary(position,polygon.vertices);
+    if (pointInsidePolygon(position,polygon.vertices) || nearest.distance < BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS - 1e-6)
+      throw new Error("collision_resolution_incomplete");
   }
   // Resolve transferred motion as a deterministic, bounded push chain.
   const displacements: BodyDisplacement[] = [];
@@ -180,6 +252,12 @@ export function resolveBodyCollisions(
         < BODY_RADIUS_METERS + obstacle.radius + SEPARATION_EPSILON_METERS;
     });
     if (blockedByStaticObstacle) return false;
+    if (polygons.some((polygon) => {
+      if (destination.z >= polygon.maxZ || destination.z + BODY_HEIGHT_METERS <= polygon.minZ) return false;
+      const nearest=nearestPolygonBoundary(destination,polygon.vertices);
+      return pointInsidePolygon(destination,polygon.vertices)
+        || nearest.distance < BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS;
+    })) return false;
     const blockers = ordered.filter((other) => {
       if (other.id === bodyId) return false;
       const otherPosition = staged.get(other.id)!;
