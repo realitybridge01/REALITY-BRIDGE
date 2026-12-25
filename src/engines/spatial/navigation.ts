@@ -22,6 +22,7 @@ function routeConnections(connections:RoomConnection[],fromRoomId:string,toRoomI
  const queue=[fromRoomId],previous=new Map<string,{roomId:string;edge:RoomConnection}|null>([[fromRoomId,null]]);
  for(let cursor=0;cursor<queue.length;cursor++){
   const current=queue[cursor];
+  if(current===undefined)break;
   for(const edge of adjacency.get(current)??[]){
    if(previous.has(edge.toRoomId))continue;
    previous.set(edge.toRoomId,{roomId:current,edge});
