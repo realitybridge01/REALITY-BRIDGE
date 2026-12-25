@@ -47,9 +47,9 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
-  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string;support_anchors:unknown;body_state:"standing"|"staggering"|"fallen"|"recovering"|null;state_until:Date|null}>(
-   `SELECT m.id,m.identity_id,m.spatial_x,m.spatial_y,m.spatial_z,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.motion_state,s.support_anchors,s.body_state,s.state_until FROM rb_world_memberships m LEFT JOIN rb_spatial_body_states s ON s.membership_id=m.id
-    WHERE m.world_id=$1 AND m.instance_id=$2 AND m.membership_state='active' AND m.presence_mode='remote' AND m.id<>$3
+  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string}>(
+   `SELECT id,identity_id,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,motion_state FROM rb_world_memberships
+    WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND presence_mode='remote' AND id<>$3
     ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
@@ -89,6 +89,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
     baseState:actorBase.state,baseBalance:actorBase.balance,baseDurationMs:actorBase.durationMs,
    });
    const target=bodies.rows.find(body=>body.id===contact.otherMembershipId);
+   const targetBodyState=target?await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering";support_anchors:unknown;state_until:Date|null}>("SELECT body_state,support_anchors,state_until FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[target.id]):null;
    let targetStability:ReturnType<typeof evaluateContactBodyStability>|null=null;
    if(target){
     const targetBase=calculateBodyBalanceResponse(contact.penetration,approach,{x:-contact.normal.x,y:-contact.normal.y});
@@ -103,9 +104,9 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    const actorExisting=bodyState.rows[0],actorExistingActive=!!actorExisting?.state_until&&new Date(actorExisting.state_until).getTime()>Date.now();
    const actorState=actorExistingActive&&(actorExisting?.body_state==="fallen"||actorExisting?.body_state==="recovering")?(actorStability.state==="fallen"?"fallen":actorExisting.body_state):actorStability.state;
    const actorDuration=actorExistingActive&&actorState===actorExisting?.body_state?Math.max(0,new Date(actorExisting.state_until!).getTime()-Date.now()):actorStability.durationMs;
-   const targetExistingActive=!!target?.state_until&&new Date(target.state_until).getTime()>Date.now();
-   const targetState=targetStability&&targetExistingActive&&(target?.body_state==="fallen"||target?.body_state==="recovering")?(targetStability.state==="fallen"?"fallen":target.body_state):targetStability?.state;
-   const targetDuration=targetStability&&targetExistingActive&&targetState===target?.body_state?Math.max(0,new Date(target!.state_until!).getTime()-Date.now()):targetStability?.durationMs??0;
+   const targetStored=targetBodyState?.rows[0],targetExistingActive=!!targetStored?.state_until&&new Date(targetStored.state_until).getTime()>Date.now();
+   const targetState=targetStability&&targetExistingActive&&(targetStored?.body_state==="fallen"||targetStored?.body_state==="recovering")?(targetStability.state==="fallen"?"fallen":targetStored.body_state):targetStability?.state;
+   const targetDuration=targetStability&&targetExistingActive&&targetState===targetStored?.body_state?Math.max(0,new Date(targetStored!.state_until!).getTime()-Date.now()):targetStability?.durationMs??0;
    contact.balance=actorStability.balance;
    contact.bodyState=actorState;
    contact.stateDurationMs=actorDuration;
@@ -117,7 +118,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    contact.pose=buildArticulatedBodyPose({state:actorState,balance:actorStability.balance,impulseWorld:actorImpulse,yawRadians:actorYaw,rootPosition:{x,y},handAnchors:bodyState.rows[0]?.support_anchors});
    contact.counterpartPose=targetStability&&target?buildArticulatedBodyPose({
     state:targetState??"standing",balance:targetStability.balance,
-    impulseWorld:{x:-actorImpulse.x,y:-actorImpulse.y},yawRadians:yawOf(target),rootPosition:{x:Number(contact.displacedPosition?.x??target.spatial_x),y:Number(contact.displacedPosition?.y??target.spatial_y)},handAnchors:target.support_anchors,
+    impulseWorld:{x:-actorImpulse.x,y:-actorImpulse.y},yawRadians:yawOf(target),rootPosition:{x:Number(contact.displacedPosition?.x??target.spatial_x),y:Number(contact.displacedPosition?.y??target.spatial_y)},handAnchors:targetStored?.support_anchors,
    }):undefined;
    const persistBalance=async(membershipId:string,balance:number,state:"standing"|"staggering"|"fallen"|"recovering",ix:number,iy:number,durationMs:number,anchors:ReturnType<typeof buildArticulatedBodyPose>["handAnchors"])=>db.query(
     "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,support_anchors,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,$7::jsonb,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),support_anchors=EXCLUDED.support_anchors,updated_at=now()",
