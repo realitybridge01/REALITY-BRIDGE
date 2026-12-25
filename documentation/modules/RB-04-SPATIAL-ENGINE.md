@@ -402,3 +402,16 @@ La migración `029_spatial_event_cursor_integrity.sql` amplía la restricción p
 El ID es global, no consecutivo por mundo: los huecos entre eventos de un mismo mundo son normales. El replay deberá consultar `WHERE world_id=$1 AND id>$2 ORDER BY id`, nunca asumir que el siguiente ID será exactamente el anterior más uno.
 
 **Estado:** migración creada en el repositorio; no se ha aplicado a la base de datos. El endpoint SSE todavía no consume `Last-Event-ID`; la recuperación durable de extremo a extremo sigue pendiente.
+
+
+### RB-04.36 — Reconciliación SSE con cursor durable
+
+El servidor lee el cursor global de `rb_spatial_events` como texto y lo compara con `BigInt`, evitando la pérdida de precisión de JavaScript `Number` frente a un PostgreSQL `BIGSERIAL`. `Last-Event-ID` se valida; valores ausentes, malformados o futuros se restablecen al high-water mark del mundo.
+
+Cada conexión inicia con una instantánea de presencia y un ID SSE durable. Después consulta el registro cada 500 ms. Si existen eventos posteriores en la misma instancia del participante, genera una instantánea actualizada con el cursor más reciente. Si solo avanzó el registro en otra instancia, emite un evento `cursor` sin contenido de presencia, de modo que el cliente avance su checkpoint sin recibir datos de otra instancia.
+
+El filtro de recuperación exige que el evento pertenezca a una membresía activa de la misma instancia que la identidad conectada. No transmite directamente el payload histórico de eventos de otros participantes. El cliente conserva el último ID por mundo en `localStorage` y lo envía como `Last-Event-ID` al reconectar.
+
+**Semántica deliberada:** esta versión ofrece recuperación de estado mediante snapshots reconciliados, no reproducción exacta de cada evento de contacto o animación. Los eventos transitorios ocurridos durante una desconexión no se recrean; el estado espacial y corporal persistente se vuelve a consultar. El log es append-only y todavía no tiene política de retención, por lo que el cursor sigue siendo válido mientras se conserve la tabla.
+
+**Operación y límites:** el sondeo ocurre cada 500 ms por stream, con un máximo de dos streams por identidad. Es una primera implementación funcional, no una estrategia de fan-out para escala masiva; más adelante convendrá sustituir el sondeo individual por un dispatcher compartido por mundo y una política de retención/reinicio explícita.
