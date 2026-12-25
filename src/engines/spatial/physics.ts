@@ -11,6 +11,10 @@ export interface BodyContact {
   bodyState?: "standing" | "staggering" | "fallen" | "recovering";
   stateDurationMs?: number;
   impulse?: { x: number; y: number };
+  counterpartBodyState?: "standing" | "staggering" | "fallen" | "recovering";
+  counterpartBalance?: number;
+  counterpartStateDurationMs?: number;
+  counterpartImpulse?: { x: number; y: number };
 }
 export interface BodyDisplacement { otherMembershipId: string; from: BodyPosition; to: BodyPosition; distance: number }
 export interface CollisionResolution {
