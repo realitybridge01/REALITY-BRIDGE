@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {resolveBodyCollisions} from "../dist/engines/spatial/physics.js";
+import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS} from "../dist/engines/spatial/physics.js";
 
 test("body collision resolves overlap and reports shoulder contact",()=>{
  const result=resolveBodyCollisions(
@@ -64,7 +64,7 @@ test("a body is not displaced into a third body",()=>{
   {x:0.4,y:0,z:0},
   [
    {id:"other",position:{x:0,y:0,z:0}},
-   {id:"third",position:{x:-0.8,y:0,z:0}},
+   {id:"third",position:{x:-0.89,y:0,z:0}},
   ],
   "self",
  );
@@ -106,4 +106,20 @@ test("collision resolution accepts the maximum bounded nearby-body workload",()=
  const result=resolveBodyCollisions({x:0,y:0,z:0},{x:0,y:0,z:0},nearby,"self");
  assert.deepEqual(result.contacts,[]);
  assert.deepEqual(result.displacements,[]);
+});
+
+
+test("collision broadphase covers the full third-body displacement envelope",()=>{
+ assert.ok(COLLISION_BROADPHASE_RADIUS_METERS>=1.68);
+ assert.ok(COLLISION_BROADPHASE_VERTICAL_METERS>=3.5);
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:0},
+  {x:0.4,y:0,z:0},
+  [
+   {id:"other",position:{x:0,y:0,z:0}},
+   {id:"third",position:{x:-0.89,y:0,z:0}},
+  ],
+  "self",
+ );
+ assert.equal(result.displacements.some(item=>item.otherMembershipId==="other"),false);
 });
