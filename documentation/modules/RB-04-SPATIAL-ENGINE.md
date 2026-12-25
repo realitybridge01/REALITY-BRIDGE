@@ -332,3 +332,11 @@ Se amplía el objeto JSONB `support_anchors` para incluir `feet.left` y `feet.ri
 El renderer consulta esos puntos y aproxima progresivamente cada pie a su anclaje según `leftLegLoad` o `rightLegLoad`, manteniendo la altura visual del suelo. Los objetivos de carga aumentan en `recovering`, por lo que las piernas reciben gradualmente mayor contribución mientras disminuye el apoyo de las manos. Se añadieron pruebas para comprobar que los anclajes de ambos pies se generan, permanecen separados y sobreviven a la transición `fallen` → `recovering`.
 
 **Límites:** el modelo sigue siendo cinemático. La carga no se deriva de fuerzas de reacción del suelo; el pie se interpola hacia un punto anclado y la rodilla se resuelve con IK visual. No se modelan fricción, torque, deslizamiento físico, balance dinámico ni colisiones pie-suelo. La geometría de apoyo es una aproximación provisional. No se han ejecutado build, typecheck ni pruebas automatizadas en esta etapa.
+
+### RB-04.30 — Contacto de pies y transición de apoyo
+
+Se formaliza `footContactWeight` como objetivo cinemático independiente de `leftLegLoad` y `rightLegLoad`. La pose `fallen` conserva un contacto parcial de pies (0.22); `recovering` eleva la influencia del anclaje a 0.88 y `standing` la libera (0). Los valores se limitan al intervalo [0,1] en el servidor.
+
+Los anclajes de ambos pies ya forman parte del objeto persistido `support_anchors.feet`: se generan en coordenadas mundiales a partir de la raíz y orientación del avatar, se validan y se reutilizan durante caída/recuperación. El renderer ahora interpola la posición de cada pie hacia su anclaje usando `footContactWeight`, en vez de inferir el contacto a partir de la carga general de la pierna. Esto separa la influencia geométrica del anclaje de la distribución de carga de la extremidad.
+
+**Límites:** 0.22 y 0.88 son pesos heurísticos, no fuerzas ni porcentajes de masa soportada. El pie sigue representado por una geometría simplificada; no se calcula polígono de contacto, fricción, centro de presión, torque de tobillo ni deslizamiento por solver. El renderer todavía mantiene bloqueo local de pies durante locomoción, que no equivale a un anclaje autoritativo del servidor. No se han ejecutado build, typecheck ni pruebas automatizadas en esta etapa.
