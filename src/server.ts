@@ -31,15 +31,38 @@ const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
 const MAX_BODY_BYTES = 64 * 1024;
 
-type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> };
+type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval>; ready: boolean; sequence: number; pending: string[] };
 const worldStreams = new Set<WorldStream>();
+const MAX_PENDING_WORLD_EVENTS = 256;
+const MAX_WORLD_STREAM_BUFFER_BYTES = 1024 * 1024;
+function emitWorldEvent(stream:WorldStream,event:string,payload:unknown):void {
+ if(stream.response.destroyed||stream.response.writableEnded)return;
+ stream.sequence+=1;
+ const frame=`id: ${stream.sequence}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+ if(!stream.ready){
+  if(stream.pending.length>=MAX_PENDING_WORLD_EVENTS){stream.response.destroy();return;}
+  stream.pending.push(frame);
+  return;
+ }
+ if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();return;}
+ try{stream.response.write(frame);}catch{stream.response.destroy();}
+}
+function flushWorldEvents(stream:WorldStream):void {
+ if(stream.response.destroyed)return;
+ stream.ready=true;
+ const queued=stream.pending.splice(0);
+ for(const frame of queued){
+  if(stream.response.destroyed||stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();return;}
+  try{stream.response.write(frame);}catch{stream.response.destroy();return;}
+ }
+}
 async function broadcastBodyState(event:{worldId:string;identityId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number;pose:import("./engines/spatial/dynamics.js").ArticulatedBodyPose}):Promise<void>{
  if(!event.avatarId)return;
  const streams=[...worldStreams].filter(stream=>stream.worldId===event.worldId&&!stream.response.destroyed);
  const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,pose:event.pose,occurredAt:new Date().toISOString()};
  await Promise.all(streams.map(async stream=>{
   try{const presence=await getWorldPresence(event.worldId,stream.identityId);if(!presence.some((p:any)=>p.avatar_id===event.avatarId))return;
-   if(!stream.response.destroyed)stream.response.write("event: body-state\ndata: "+JSON.stringify(payload)+"\n\n");
+   emitWorldEvent(stream,"body-state",payload);
   }catch{}
  }));
 }
@@ -48,9 +71,9 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   await Promise.all(streams.map(async (stream) => {
     try {
       const presence = await getWorldPresence(worldId, stream.identityId);
-      if (!stream.response.destroyed) stream.response.write(`event: presence\ndata: ${JSON.stringify({ presence })}\n\n`);
+      emitWorldEvent(stream,"presence",{presence});
     } catch {
-      if (!stream.response.destroyed) stream.response.write("event: unavailable\ndata: {}\n\n");
+      emitWorldEvent(stream,"unavailable",{});
     }
   }));
 }
@@ -95,7 +118,7 @@ async function broadcastWorldContacts(worldId: string, actorIdentityId: string, 
         ...(!isActor && contact.displacedPosition && Number.isSafeInteger(contact.displacedMovementSequence)
           ? {selfDisplaced:true,position:contact.displacedPosition,movementSequence:contact.displacedMovementSequence} : {}),
         occurredAt: new Date().toISOString() };
-      if (!stream.response.destroyed) stream.response.write(`event: contact\ndata: ${JSON.stringify(payload)}\n\n`);
+      emitWorldEvent(stream,"contact",payload);
     }
   }));
 }
@@ -350,15 +373,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
-        let initial;
-        try{initial=await getWorldPresence(id,session.identityId);}catch{return json(res,404,{error:"world_not_available"});}
-        res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
-        res.write("retry: 3000\n");
-        res.write(`event: presence\ndata: ${JSON.stringify({presence:initial})}\n\n`);
-        const heartbeat=setInterval(()=>{if(!res.destroyed)res.write(": keep-alive\n\n");},20000);
-        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat};
+        const heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\\n\\n");}catch{res.destroy();}}},20000);
+        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat,ready:false,sequence:0,pending:[]};
         worldStreams.add(stream);
         res.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
+        let initial;
+        try{initial=await getWorldPresence(id,session.identityId);}catch{
+          clearInterval(heartbeat);worldStreams.delete(stream);
+          if(!res.headersSent)return json(res,404,{error:"world_not_available"});
+          res.end();return;
+        }
+        res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
+        res.write("retry: 3000\\n");
+        res.write(`event: presence\\ndata: ${JSON.stringify({presence:initial,snapshot:true})}\\n\\n`);
+        flushWorldEvents(stream);
         return;
       }
       if(req.method==="POST"&&action==="mobility-signal"){
