@@ -2,6 +2,7 @@ export interface BodyPosition { x: number; y: number; z: number }
 export interface NearbyBody { id: string; position: BodyPosition }
 export interface StaticCollisionObstacle { id: string; position: BodyPosition; radius: number; minZ: number; maxZ: number }
 export interface StaticCollisionPolygon { id: string; vertices: Array<{x:number;y:number}>; minZ:number; maxZ:number }
+export interface StaticCollisionWall { id:string; start:{x:number;y:number}; end:{x:number;y:number}; thickness:number; minZ:number; maxZ:number; openings:Array<{start:number;end:number;state:'open'|'closed'}> }
 
 export interface BodyContact {
   otherMembershipId: string;
@@ -42,6 +43,17 @@ function isValidPosition(value: BodyPosition): boolean {
     && Math.abs(value.z) <= MAX_ABS_WORLD_COORDINATE;
 }
 
+function wallSolidSegments(wall:StaticCollisionWall):Array<[{x:number;y:number},{x:number;y:number}]>{
+ const dx=wall.end.x-wall.start.x,dy=wall.end.y-wall.start.y;
+ const open=wall.openings.filter(o=>o.state==='open').map(o=>[o.start,o.end] as [number,number]).sort((a,b)=>a[0]-b[0]);
+ const result:Array<[{x:number;y:number},{x:number;y:number}]>=[];let cursor=0;
+ for(const interval of open){if(interval[0]>cursor)result.push([{x:wall.start.x+dx*cursor,y:wall.start.y+dy*cursor},{x:wall.start.x+dx*interval[0],y:wall.start.y+dy*interval[0]}]);cursor=Math.max(cursor,interval[1]);}
+ if(cursor<1)result.push([{x:wall.start.x+dx*cursor,y:wall.start.y+dy*cursor},{x:wall.end.x,y:wall.end.y}]);return result;
+}
+function nearestWallPoint(p:{x:number;y:number},a:{x:number;y:number},b:{x:number;y:number}){
+ const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy)));
+ const x=a.x+t*dx,y=a.y+t*dy;return{x,y,distance:Math.hypot(p.x-x,p.y-y)};
+}
 function nearestPolygonBoundary(point:{x:number;y:number},vertices:Array<{x:number;y:number}>){
  let best={x:0,y:0,distance:Infinity};
  for(let i=0;i<vertices.length-1;i++){
@@ -77,7 +89,7 @@ function pointInsidePolygon(point:{x:number;y:number},vertices:Array<{x:number;y
  }
  return inside;
 }
-function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string, obstacles: StaticCollisionObstacle[], polygons: StaticCollisionPolygon[]): void {
+function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string, obstacles: StaticCollisionObstacle[], polygons: StaticCollisionPolygon[], walls: StaticCollisionWall[]): void {
   if (!isValidPosition(current) || !isValidPosition(proposed)
     || typeof selfId !== "string" || selfId.length < 1 || selfId.length > 128
     || !Array.isArray(nearby) || nearby.length > MAX_NEARBY_BODIES) {
@@ -123,6 +135,16 @@ function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, n
     }
     if (sign===0) throw new Error("invalid_collision_input");
   }
+  if(!Array.isArray(walls)||walls.length>256)throw new Error('invalid_collision_input');
+  const wallIds=new Set<string>();
+  for(const wall of walls){
+   if(!wall||typeof wall.id!=='string'||wall.id.length<1||wall.id.length>128||wallIds.has(wall.id)||obstacleIds.has(wall.id)||polygonIds.has(wall.id)
+    ||!wall.start||!wall.end||![wall.start.x,wall.start.y,wall.end.x,wall.end.y,wall.thickness,wall.minZ,wall.maxZ].every(Number.isFinite)
+    ||Math.hypot(wall.end.x-wall.start.x,wall.end.y-wall.start.y)<0.1||wall.thickness<0.02||wall.thickness>2||wall.minZ>=wall.maxZ
+    ||!Array.isArray(wall.openings)||wall.openings.length>32)throw new Error('invalid_collision_input');
+   wallIds.add(wall.id);let last=0;
+   for(const opening of wall.openings){if(!opening||!Number.isFinite(opening.start)||!Number.isFinite(opening.end)||opening.start<last||opening.start<0||opening.end>1||opening.start>=opening.end||(opening.state!=='open'&&opening.state!=='closed'))throw new Error('invalid_collision_input');last=opening.end;}
+  }
   const identifiers = new Set<string>();
   for (const body of nearby) {
     if (!body || typeof body.id !== "string" || body.id.length < 1 || body.id.length > 128
@@ -145,8 +167,9 @@ export function resolveBodyCollisions(
   selfId: string,
   obstacles: StaticCollisionObstacle[] = [],
   polygons: StaticCollisionPolygon[] = [],
+  walls: StaticCollisionWall[] = [],
 ): CollisionResolution {
-  validateCollisionInput(current, proposed, nearby, selfId, obstacles, polygons);
+  validateCollisionInput(current, proposed, nearby, selfId, obstacles, polygons, walls);
   let position = { ...proposed };
   const contacts: BodyContact[] = [];
   const ordered = [...nearby].filter((body) => body.id !== selfId).sort((a, b) => a.id.localeCompare(b.id));
@@ -226,6 +249,19 @@ export function resolveBodyCollisions(
         y:boundary.y+ny/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS)};
       changed=true;
     }
+    for(const wall of walls){
+     if(position.z>=wall.maxZ||position.z+BODY_HEIGHT_METERS<=wall.minZ)continue;
+     const radius=BODY_RADIUS_METERS+wall.thickness/2;
+     for(const [a,b] of wallSolidSegments(wall)){
+      const nearest=nearestWallPoint(position,a,b),crossed=segmentsIntersect(current,proposed,a,b);
+      if(!crossed&&nearest.distance>=radius+SEPARATION_EPSILON_METERS)continue;
+      const start=nearestWallPoint(current,a,b),boundary=crossed&&start.distance>radius?start:nearest;
+      let nx=position.x-boundary.x,ny=position.y-boundary.y,length=Math.hypot(nx,ny);
+      if(crossed&&start.distance>radius){nx=current.x-boundary.x;ny=current.y-boundary.y;length=Math.hypot(nx,ny);}
+      if(length<1e-6){nx=-(b.y-a.y);ny=b.x-a.x;length=Math.hypot(nx,ny)||1;}
+      position={...position,x:boundary.x+nx/length*(radius+SEPARATION_EPSILON_METERS),y:boundary.y+ny/length*(radius+SEPARATION_EPSILON_METERS)};changed=true;
+     }
+    }
     if (!changed) break;
   }
   // Never commit a result that still overlaps a candidate after the bounded solver passes.
@@ -249,6 +285,8 @@ export function resolveBodyCollisions(
     if (pointInsidePolygon(position,polygon.vertices) || nearest.distance < BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS - 1e-6)
       throw new Error("collision_resolution_incomplete");
   }
+  for(const wall of walls){if(position.z>=wall.maxZ||position.z+BODY_HEIGHT_METERS<=wall.minZ)continue;const radius=BODY_RADIUS_METERS+wall.thickness/2;
+   for(const [a,b] of wallSolidSegments(wall))if(nearestWallPoint(position,a,b).distance<radius+SEPARATION_EPSILON_METERS-1e-6)throw new Error('collision_resolution_incomplete');}
   // Resolve transferred motion as a deterministic, bounded push chain.
   const displacements: BodyDisplacement[] = [];
   const movement = { x: proposed.x - current.x, y: proposed.y - current.y };
@@ -285,6 +323,7 @@ export function resolveBodyCollisions(
       return pointInsidePolygon(destination,polygon.vertices)
         || nearest.distance < BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS;
     })) return false;
+    if(walls.some(wall=>{if(destination.z>=wall.maxZ||destination.z+BODY_HEIGHT_METERS<=wall.minZ)return false;const radius=BODY_RADIUS_METERS+wall.thickness/2;return wallSolidSegments(wall).some(([a,b])=>nearestWallPoint(destination,a,b).distance<radius+SEPARATION_EPSILON_METERS);}))return false;
     const blockers = ordered.filter((other) => {
       if (other.id === bodyId) return false;
       const otherPosition = staged.get(other.id)!;
