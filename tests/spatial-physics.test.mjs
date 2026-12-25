@@ -185,3 +185,47 @@ test("final push-chain arrangement keeps actor and displaced bodies separated",(
   }
  }
 });
+
+
+test("static obstacle prevents avatar penetration without being displaced",()=>{
+ const obstacle={id:"wall-post",position:{x:0,y:0,z:0},radius:0.5,minZ:0,maxZ:2.5};
+ const result=resolveBodyCollisions(
+  {x:-2,y:0,z:0},
+  {x:0.2,y:0,z:0},
+  [],
+  "actor",
+  [obstacle],
+ );
+ assert.ok(result.position.x<=-0.88);
+ assert.deepEqual(result.displacements,[]);
+ assert.deepEqual(result.contacts,[]);
+});
+
+test("static obstacle blocks a push chain instead of allowing bodies through it",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:0},
+  {x:0.4,y:0,z:0},
+  [{id:"target",position:{x:0,y:0,z:0}}],
+  "actor",
+  [{id:"fixed-wall",position:{x:-0.9,y:0,z:0},radius:0.2,minZ:0,maxZ:2.5}],
+ );
+ assert.equal(result.displacements.length,0);
+});
+
+test("static obstacle does not block bodies outside its vertical interval",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:0,z:3},
+  {x:0.2,y:0,z:3},
+  [],
+  "actor",
+  [{id:"low-obstacle",position:{x:0,y:0,z:0},radius:0.5,minZ:0,maxZ:2}],
+ );
+ assert.equal(result.position.x,0.2);
+});
+
+test("static obstacle definitions reject invalid dimensions",()=>{
+ assert.throws(()=>resolveBodyCollisions(
+  {x:0,y:0,z:0},{x:0,y:0,z:0},[],"actor",
+  [{id:"bad",position:{x:0,y:0,z:0},radius:-1,minZ:0,maxZ:2}],
+ ),/invalid_collision_input/);
+});
