@@ -269,3 +269,10 @@ La geometría de soporte es una aproximación server-owned, no una reconstrucci�
 La respuesta de equilibrio de cada participante se evalúa en su propio marco local: orientación (yaw), estado de locomoción, velocidad conocida e impulso con normal opuesta. El servidor ya no reutiliza una misma clasificación de caída para ambos cuerpos. La contraparte recibe una respuesta independiente y el evento persistido incluye estado, balance, duración e impulso de ambos lados.
 
 La velocidad del actor se estima a partir del desplazamiento recibido y se limita a ±4 m/s; la contraparte desplazada por el contacto se evalúa inicialmente con velocidad voluntaria cero, porque el esquema actual no conserva una muestra anterior de velocidad propia para ese cuerpo. Masa (75 kg), altura del centro de masa (0.95 m) y escala del impulso (48.75) siguen siendo parámetros provisionales, no mediciones antropométricas. La evaluación sigue siendo un modelo de estabilidad simplificado: no es un solver de cuerpos rígidos, fricción, articulaciones ni suelo.
+
+
+### RB-04.23 — Pose articulada autoritativa
+
+El servidor produce objetivos de pose acotados por estado corporal: inclinación de torso y cabeza, elevación de cada brazo, flexión de codos y rodillas y descenso del centro corporal. La pose del actor y la de la contraparte se calculan por separado y se incluyen en el evento de contacto. El cliente conserva interpolación y cinemática inversa de dos segmentos para dibujar extremidades, pero ya no inventa la pose de impacto cuando recibe los objetivos del servidor.
+
+El evento distingue explícitamente `bodyState/pose` del participante local y `otherBodyState/otherPose` de la contraparte. Se eliminó la inversión automática de impulsos como sustituto de la respuesta física remota: cada lado recibe su propio vector y su propia pose. La pose es un conjunto de objetivos cinemáticos limitados, no una simulación musculoesquelética ni un solver de articulaciones con dinámica.
