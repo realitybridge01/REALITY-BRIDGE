@@ -57,3 +57,48 @@ export function constrainBodyLocomotion(
     motionState: motionState === "running" ? "walking" : motionState,
   };
 }
+
+
+export interface MovementEnvelope {
+  horizontalSpeedMps: number;
+  verticalSpeedMps: number;
+  elapsedSeconds: number;
+}
+
+/**
+ * Rejects remote movement that exceeds a server-clock movement envelope.
+ * Client observedAt is deliberately not accepted as a clock source.
+ */
+export function assertRemoteMovementEnvelope(
+  current: { x: number; y: number; z: number },
+  proposed: { x: number; y: number; z: number },
+  motionState: LocomotionLimit["motionState"],
+  previousUpdatedAt: Date | string | number,
+  nowMs = Date.now(),
+): MovementEnvelope {
+  const previousMs = previousUpdatedAt instanceof Date
+    ? previousUpdatedAt.getTime()
+    : typeof previousUpdatedAt === "number"
+      ? previousUpdatedAt
+      : Date.parse(previousUpdatedAt);
+  const coordinates = [current?.x, current?.y, current?.z, proposed?.x, proposed?.y, proposed?.z];
+  if (!coordinates.every(Number.isFinite) || !Number.isFinite(previousMs) || !Number.isFinite(nowMs)
+    || nowMs < previousMs) {
+    throw new Error("spatial_movement_measurement_invalid");
+  }
+  if (motionState === "vehicle") throw new Error("spatial_vehicle_motion_unavailable");
+  const rawElapsed = (nowMs - previousMs) / 1000;
+  if (rawElapsed > 2) throw new Error("spatial_movement_resync_required");
+  const elapsedSeconds = Math.max(0.05, rawElapsed);
+  const horizontalSpeedMps = Math.hypot(proposed.x - current.x, proposed.y - current.y) / elapsedSeconds;
+  const verticalSpeedMps = Math.abs(proposed.z - current.z) / elapsedSeconds;
+  const maxHorizontalSpeed = motionState === "running" ? 6.5
+    : motionState === "walking" || motionState === "unknown" ? 2.2 : 0.6;
+  const horizontalAllowance = maxHorizontalSpeed * elapsedSeconds + 0.15;
+  const verticalAllowance = 3.0 * elapsedSeconds + 0.12;
+  if (Math.hypot(proposed.x - current.x, proposed.y - current.y) > horizontalAllowance
+    || Math.abs(proposed.z - current.z) > verticalAllowance) {
+    throw new Error("spatial_movement_rate_exceeded");
+  }
+  return { horizontalSpeedMps, verticalSpeedMps, elapsedSeconds };
+}
