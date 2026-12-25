@@ -191,6 +191,7 @@ export interface ArticulatedBodyPose {
   rootDrop: number;
   handSupport: number;
   handReach: number;
+  handAnchors: {left:{elbow:{x:number;z:number};wrist:{x:number;z:number}};right:{elbow:{x:number;z:number};wrist:{x:number;z:number}}} | null;
 }
 
 export interface ArticulatedBodyPoseInput {
@@ -198,6 +199,7 @@ export interface ArticulatedBodyPoseInput {
   balance: number;
   impulseWorld: Vector2;
   yawRadians: number;
+  rootPosition?: {x:number;y:number};
 }
 
 /** Server-owned bounded pose targets. Angles are radians; rootDrop is meters. */
@@ -273,5 +275,10 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rootDrop: Math.max(0, Math.min(0.7, pose.rootDrop)),
     handSupport: Math.max(0, Math.min(1, pose.handSupport)),
     handReach: Math.max(-0.45, Math.min(0.45, pose.handReach)),
+    handAnchors: (input.state==="fallen"||input.state==="recovering")&&input.rootPosition&&Number.isFinite(input.rootPosition.x)&&Number.isFinite(input.rootPosition.y)?(()=>{
+      const reach=Math.max(-0.45,Math.min(0.45,pose.handReach)),c=Math.cos(input.yawRadians),s=Math.sin(input.yawRadians);
+      const point=(localX:number,localZ:number)=>({x:input.rootPosition!.x+localX*c+localZ*s,z:input.rootPosition!.y-localX*s+localZ*c});
+      return {left:{elbow:point(-0.39,reach*0.48),wrist:point(-0.43,reach)},right:{elbow:point(0.39,reach*0.48),wrist:point(0.43,reach)}};
+    })():null,
   };
 }
