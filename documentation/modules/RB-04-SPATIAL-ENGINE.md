@@ -788,3 +788,14 @@ Malformed request coordinates return HTTP 400, missing instances return 404, ina
 **Boundary:** this is authenticated route computation only. It does not execute movement, reserve portals, guarantee a route remains valid after geometry changes, or authorize crossing when the avatar later moves. The authoritative movement/collision system remains responsible for actual traversal; clients must request a fresh route after relevant geometry changes.
 
 **Validation status:** the service, endpoint and documentation were committed to `main` and fetched back for source verification. Build, TypeScript check, automated tests, API requests and database integration have not been executed in this session.
+
+
+### RB-04.66 — Revisión de geometría y rutas condicionadas a snapshot
+
+El loader de navegación calcula una revisión SHA-256 del snapshot normalizado que leyó dentro de su transacción REPEATABLE READ READ ONLY. La huella incluye el mundo y la instancia, habitaciones activas, portales y estados de apertura, paredes y obstáculos poligonales/cilíndricos normalizados. Las colecciones se ordenan por identificador antes de serializarse, para que el orden de retorno de PostgreSQL no cambie la revisión. Los obstáculos se incluyen incluso cuando la instancia todavía no tiene habitaciones.
+
+POST /v1/worlds/:worldId/navigation/route devuelve geometryRevision junto con la ruta. El cliente puede enviar esa misma revisión en expectedGeometryRevision al solicitar una nueva ruta. Si la geometría actual ya no coincide, el servidor responde HTTP 409 con spatial_navigation_geometry_changed y la revisión actual; no entrega una ruta calculada como si correspondiera al snapshot esperado. El campo debe ser una cadena hexadecimal SHA-256 de 64 caracteres.
+
+La comparación y el cálculo se realizan sobre el mismo snapshot de geometría que alimenta el planificador. No se añade una migración: la revisión es derivada y no se almacena. La huella identifica el contenido geométrico normalizado cargado, no sustituye la autorización de movimiento ni bloquea cambios posteriores a la respuesta. El motor de movimiento debe seguir validando colisiones, portales y permisos al ejecutar cada desplazamiento.
+
+**Validación:** archivos actualizados en main y recuperados desde GitHub para verificar el contenido. No se ejecutaron build, TypeScript, pruebas unitarias, llamadas API ni integración PostgreSQL en este entorno.
