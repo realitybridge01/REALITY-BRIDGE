@@ -460,7 +460,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const valid=validateCreateWorld(body);if(!valid.valid)return json(res,400,{error:"world_validation_failed",details:valid.errors});
       try{return json(res,201,{world:await createWorld(valid.value,session.identityId)});}catch{return json(res,409,{error:"world_creation_conflict"});}
     }
-    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack|navigation\/route|navigation\/validate))?$/i);
+    const match=worldPath.match(/^\/v1\/worlds\/([0-9a-f-]{36})(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|emote|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack|navigation\/route|navigation\/validate|navigation\/progress))?$/i);
     if(match){
       const id=match[1],action=match[2];
       if(req.method==="GET"&&!action){const world=await getWorld(id,session.identityId);return world?json(res,200,{world}):json(res,404,{error:"world_not_found"});}
