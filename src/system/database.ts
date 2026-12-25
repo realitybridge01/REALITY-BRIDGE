@@ -1,7 +1,7 @@
 import { Pool, type PoolClient } from "pg";
 import { dispatchSpatialEventNotification } from "../engines/spatial/event-notification.js";
 import { incrementSpatialMetric } from "../engines/spatial/observability.js";
-import { canScheduleSpatialEventListenerReconnect, isSpatialEventListenerGenerationCurrent } from "../engines/spatial/listener-lifecycle.js";
+import { canScheduleSpatialListenerReconnect, isSpatialListenerGenerationCurrent } from "../engines/spatial/listener-lifecycle.js";
 
 const pool = process.env.DATABASE_URL
   ? new Pool({
@@ -26,7 +26,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
   const generation = ++spatialListenerGeneration;
 
   const scheduleReconnect = () => {
-    if (!canScheduleSpatialEventListenerReconnect(spatialListenerStopped, generation, spatialListenerGeneration, spatialListenerReconnect !== null)) return;
+    if (!canScheduleSpatialListenerReconnect(spatialListenerStopped, generation, spatialListenerGeneration, spatialListenerReconnect !== null)) return;
     spatialListenerReconnect = setTimeout(() => {
       spatialListenerReconnect = null;
       void connectListener();
@@ -35,7 +35,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
   };
 
   const connectListener = async (): Promise<void> => {
-    if (!isSpatialEventListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration) || spatialListenerClient) return;
+    if (!isSpatialListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration) || spatialListenerClient) return;
     let client: PoolClient;
     try {
       client = await pool!.connect();
@@ -44,7 +44,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
       scheduleReconnect();
       return;
     }
-    if (!isSpatialEventListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration)) {
+    if (!isSpatialListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration)) {
       client.release();
       return;
     }
@@ -72,7 +72,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
     client.on("end", disconnect);
     try {
       await client.query("LISTEN rb_spatial_events");
-      if (isSpatialEventListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration) && spatialListenerClient === client) {
+      if (isSpatialListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration) && spatialListenerClient === client) {
         try { onReady?.(); } catch {}
       }
     } catch {
