@@ -30,3 +30,30 @@ test("invalid measurements cannot create unbounded impulses",()=>{
  assert.equal(response.state,"standing");
  assert.deepEqual(response.impulse,{x:0,y:0});
 });
+
+
+import {assertRemoteMovementEnvelope} from "../dist/engines/spatial/balance.js";
+
+test("remote walking and running respect separate server-clock speed envelopes",()=>{
+ const now=10000,previous= new Date(now-500);
+ assert.doesNotThrow(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:1.1,y:0,z:0},"walking",previous,now));
+ assert.doesNotThrow(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:3.2,y:0,z:0},"running",previous,now));
+ assert.throws(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:2,y:0,z:0},"walking",previous,now),/spatial_movement_rate_exceeded/);
+});
+
+test("remote movement rejects excessive vertical displacement",()=>{
+ assert.throws(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:0,y:0,z:2},"walking",new Date(9500),10000),/spatial_movement_rate_exceeded/);
+});
+
+test("remote movement rejects unsupported vehicle mode",()=>{
+ assert.throws(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:1,y:0,z:0},"vehicle",new Date(9500),10000),/spatial_vehicle_motion_unavailable/);
+});
+
+test("remote movement requires resynchronization after a long update gap",()=>{
+ assert.throws(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:0.1,y:0,z:0},"walking",new Date(7000),10000),/spatial_movement_resync_required/);
+});
+
+test("remote movement rejects invalid or future server timestamps",()=>{
+ assert.throws(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:0,y:0,z:0},"walking","invalid",10000),/spatial_movement_measurement_invalid/);
+ assert.throws(()=>assertRemoteMovementEnvelope({x:0,y:0,z:0},{x:0,y:0,z:0},"walking",new Date(11000),10000),/spatial_movement_measurement_invalid/);
+});
