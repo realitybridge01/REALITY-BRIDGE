@@ -229,3 +229,55 @@ test("static obstacle definitions reject invalid dimensions",()=>{
   [{id:"bad",position:{x:0,y:0,z:0},radius:-1,minZ:0,maxZ:2}],
  ),/invalid_collision_input/);
 });
+
+const solidPolygon={id:"building-footprint",vertices:[
+ {x:0,y:0},{x:2,y:0},{x:2,y:2},{x:0,y:2},{x:0,y:0},
+],minZ:0,maxZ:3};
+
+test("static convex polygon footprint prevents avatar entry",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:1,z:0},{x:0.5,y:1,z:0},[],"actor",[],[solidPolygon],
+ );
+ assert.ok(result.position.x<=-0.395+1e-6);
+});
+
+test("static polygon collision prevents tunneling across the full footprint",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:1,z:0},{x:3,y:1,z:0},[],"actor",[],[solidPolygon],
+ );
+ assert.ok(result.position.x<0);
+ assert.ok(result.position.x<=-0.395+1e-6);
+});
+
+test("static polygon allows movement above its vertical interval",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:1,z:4},{x:1,y:1,z:4},[],"actor",[],[solidPolygon],
+ );
+ assert.equal(result.position.x,1);
+});
+
+test("static polygon blocks a push-chain destination",()=>{
+ const result=resolveBodyCollisions(
+  {x:-1,y:1,z:0},{x:0.4,y:1,z:0},
+  [{id:"target",position:{x:0,y:1,z:0}}],"actor",[],[
+   {id:"solid",vertices:[
+    {x:-0.7,y:0},{x:0.7,y:0},{x:0.7,y:2},{x:-0.7,y:2},{x:-0.7,y:0},
+   ],minZ:0,maxZ:3},
+  ],
+ );
+ assert.equal(result.displacements.length,0);
+});
+
+test("static polygon rejects concave and open rings",()=>{
+ const concave={id:"concave",vertices:[
+  {x:0,y:0},{x:2,y:0},{x:1,y:1},{x:2,y:2},{x:0,y:2},{x:0,y:0},
+ ],minZ:0,maxZ:3};
+ assert.throws(()=>resolveBodyCollisions(
+  {x:-1,y:1,z:0},{x:0,y:1,z:0},[],"actor",[],[concave],
+ ),/invalid_collision_input/);
+ assert.throws(()=>resolveBodyCollisions(
+  {x:-1,y:1,z:0},{x:0,y:1,z:0},[],"actor",[],[
+   {...solidPolygon,vertices:solidPolygon.vertices.slice(0,-1)},
+  ],
+ ),/invalid_collision_input/);
+});
