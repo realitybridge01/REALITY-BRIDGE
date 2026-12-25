@@ -517,3 +517,16 @@ El listener de cada proceso utiliza este mismo helper, por lo que el identificad
 Se agregan pruebas unitarias para dos mundos con cursores distintos y para garantizar que un payload inválido no invoque el dispatcher. Se conservan las pruebas de integración PostgreSQL existentes para fan-out entre conexiones y rollback de notificaciones.
 
 **Límite de verificación:** esto valida el enrutamiento de notificaciones a nivel de helper y la lógica del listener por inspección estática. No equivale a levantar dos procesos API, probar pérdida de red/reconexión ni comprobar el trigger real contra una base PostgreSQL. Las pruebas automatizadas no se ejecutaron en esta sesión. Las migraciones 029–033 siguen pendientes de aplicación/verificación en la base de datos.
+
+
+### RB-04.45 — Recuperación de dispatchers tras reconexión
+
+Se extrae `wakeSpatialWorldDispatchers(worldIds, wake)` para representar y probar la recuperación local ejecutada cuando PostgreSQL confirma nuevamente `LISTEN rb_spatial_events`. El servidor entrega las claves de `worldDispatchers` activas; el helper intenta despertar cada mundo y aísla excepciones síncronas para que un dispatcher defectuoso no interrumpa la recuperación de los demás.
+
+Se agregan pruebas unitarias para:
+- despertar todos los mundos activos después de restaurar la suscripción;
+- continuar con los siguientes mundos si el callback de uno falla.
+
+El callback de recuperación sigue iniciando `pollWorldDispatcher` para cada mundo local. La recuperación depende de la consulta durable de eventos y del snapshot de reconciliación; la notificación no se usa como transporte del estado.
+
+**Límite:** las pruebas cubren la enumeración y el aislamiento de fallos del fan-out, no la desconexión TCP real, el temporizador de reintento de tres segundos, la restauración de LISTEN ni dos procesos API simultáneos. No se ejecutaron build ni pruebas en esta sesión; las migraciones 029–033 continúan pendientes de aplicación/verificación en PostgreSQL.
