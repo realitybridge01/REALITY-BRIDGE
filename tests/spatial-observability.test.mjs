@@ -11,7 +11,7 @@ test("spatial metrics expose bounded aggregate counters and gauges", () => {
   incrementSpatialMetric("dispatcher_polls");
   incrementSpatialMetric("dispatcher_polls", 2);
   incrementSpatialMetric("dispatcher_polls", -1);
-  const snapshot = spatialMetricsSnapshot({ activeWorlds: 3, activeStreams: 12 }) as any;
+  const snapshot = spatialMetricsSnapshot({ activeWorlds: 3, activeStreams: 12 });
   assert.equal(snapshot.counters.dispatcher_polls, 3);
   assert.equal(snapshot.gauges.activeWorlds, 3);
   assert.equal(snapshot.gauges.activeStreams, 12);
