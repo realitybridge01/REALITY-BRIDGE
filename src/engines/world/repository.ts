@@ -90,7 +90,7 @@ export async function getWorldPresence(worldId:string,identityId:string){
  const q=await getDatabasePool().query(`SELECT m.avatar_id,a.display_name AS avatar_name,m.instance_id,
  CASE WHEN m.presence_mode='physical' THEN 'physical_unverified' ELSE 'virtual' END AS presence_label,
  CASE WHEN m.presence_mode='remote' THEN jsonb_build_object(
- 'x',round(m.spatial_x::numeric/2)*2,'y',round(m.spatial_y::numeric/2)*2,'z',round(m.spatial_z::numeric/2)*2
+ 'x',m.spatial_x,'y',m.spatial_y,'z',m.spatial_z
  ) ELSE NULL END AS position,
  m.motion_state,m.movement_sequence,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.spatial_x,m.spatial_y,m.spatial_updated_at,
  COALESCE(s.body_state,'standing') AS body_state,COALESCE(s.balance,1) AS body_balance,
