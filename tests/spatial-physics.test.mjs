@@ -64,7 +64,7 @@ test("a body is not displaced into a third body",()=>{
   {x:0.4,y:0,z:0},
   [
    {id:"other",position:{x:0,y:0,z:0}},
-   {id:"third",position:{x:-0.89,y:0,z:0}},
+   {id:"third",position:{x:-0.86,y:0,z:0}},
   ],
   "self",
  );
@@ -117,7 +117,7 @@ test("collision broadphase covers the full third-body displacement envelope",()=
   {x:0.4,y:0,z:0},
   [
    {id:"other",position:{x:0,y:0,z:0}},
-   {id:"third",position:{x:-0.89,y:0,z:0}},
+   {id:"third",position:{x:-0.86,y:0,z:0}},
   ],
   "self",
  );
