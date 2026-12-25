@@ -1,23 +1,121 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  canScheduleSpatialListenerReconnect,
-  isSpatialListenerGenerationCurrent,
-} from "../dist/engines/spatial/listener-lifecycle.js";
+import {EventEmitter} from "node:events";
+import {createSpatialEventListenerController} from "../dist/engines/spatial/listener-lifecycle.js";
 
-test("current listener generation remains active until stopped",()=>{
-  assert.equal(isSpatialListenerGenerationCurrent(false,7,7),true);
-  assert.equal(isSpatialListenerGenerationCurrent(true,7,7),false);
+const flush=async()=>{for(let i=0;i<8;i++) await new Promise(resolve=>setImmediate(resolve));};
+
+class FakeClient extends EventEmitter {
+  queries=[];
+  releases=[];
+  async query(sql){this.queries.push(sql);return {rows:[]};}
+  release(destroy=false){this.releases.push(destroy);}
+}
+
+function harness(connectQueue=[]) {
+  const timers=[];
+  const metrics={connected:0,disconnected:0,retries:0};
+  const delivered=[];
+  const controller=createSpatialEventListenerController({
+    connect:async()=>{
+      const next=connectQueue.shift();
+      if(next instanceof Error) throw next;
+      if(typeof next==="function") return next();
+      if(!next) throw new Error("no_fake_connection");
+      return next;
+    },
+    dispatch:payload=>delivered.push(payload),
+    onConnected:()=>metrics.connected++,
+    onDisconnected:()=>metrics.disconnected++,
+    onReconnectScheduled:()=>metrics.retries++,
+    schedule:(callback,delayMs)=>{
+      const timer={callback,delayMs,cancelled:false,unref(){}};
+      timers.push(timer);
+      return timer;
+    },
+    cancel:timer=>{timer.cancelled=true;},
+    retryDelayMs:3000,
+  });
+  return {controller,timers,metrics,delivered};
+}
+
+test("listener connects, subscribes, dispatches notifications and stops cleanly",async()=>{
+  const client=new FakeClient();
+  const h=harness([client]);
+  let ready=0;
+  const stop=h.controller.start(()=>ready++);
+  await flush();
+  assert.deepEqual(client.queries,["LISTEN rb_spatial_events"]);
+  assert.equal(ready,1);
+  client.emit("notification",{channel:"rb_spatial_events",payload:"event-payload"});
+  client.emit("notification",{channel:"other",payload:"ignored"});
+  assert.deepEqual(h.delivered,["event-payload"]);
+  stop();
+  assert.deepEqual(client.releases,[true]);
+  assert.equal(client.listenerCount("notification"),0);
 });
 
-test("stale listener generations cannot become active after replacement",()=>{
-  assert.equal(isSpatialListenerGenerationCurrent(false,7,8),false);
-  assert.equal(isSpatialListenerGenerationCurrent(false,8,8),true);
+test("connection loss schedules one retry and reconnects",async()=>{
+  const first=new FakeClient(),second=new FakeClient();
+  const h=harness([first,second]);
+  let ready=0;
+  h.controller.start(()=>ready++);
+  await flush();
+  first.emit("error",new Error("socket_lost"));
+  first.emit("end");
+  assert.equal(h.metrics.disconnected,1);
+  assert.equal(h.metrics.retries,1);
+  assert.equal(h.timers.length,1);
+  h.timers[0].callback();
+  await flush();
+  assert.deepEqual(second.queries,["LISTEN rb_spatial_events"]);
+  assert.equal(ready,2);
+  assert.equal(h.metrics.connected,2);
+  h.controller.close();
 });
 
-test("reconnect is scheduled only once for the current active generation",()=>{
-  assert.equal(canScheduleSpatialListenerReconnect(false,8,8,false),true);
-  assert.equal(canScheduleSpatialListenerReconnect(false,8,8,true),false);
-  assert.equal(canScheduleSpatialListenerReconnect(true,8,8,false),false);
-  assert.equal(canScheduleSpatialListenerReconnect(false,7,8,false),false);
+test("stop cancels a pending reconnect and prevents another connection",async()=>{
+  const first=new FakeClient(),unused=new FakeClient();
+  const h=harness([first,unused]);
+  const stop=h.controller.start();
+  await flush();
+  first.emit("end");
+  assert.equal(h.timers.length,1);
+  stop();
+  assert.equal(h.timers[0].cancelled,true);
+  h.timers[0].callback();
+  await flush();
+  assert.deepEqual(unused.queries,[]);
+  assert.equal(h.metrics.connected,1);
+});
+
+test("shutdown during an in-flight connect releases the late connection",async()=>{
+  let resolveConnect;
+  const pending=()=>new Promise(resolve=>{resolveConnect=resolve;});
+  const client=new FakeClient();
+  const h=harness([pending]);
+  let ready=0;
+  h.controller.start(()=>ready++);
+  await flush();
+  h.controller.close();
+  resolveConnect(client);
+  await flush();
+  assert.deepEqual(client.queries,[]);
+  assert.deepEqual(client.releases,[false]);
+  assert.equal(ready,0);
+});
+
+test("starting a replacement listener stops the previous connection",async()=>{
+  const first=new FakeClient(),second=new FakeClient();
+  const h=harness([first,second]);
+  let firstReady=0,secondReady=0;
+  h.controller.start(()=>firstReady++);
+  await flush();
+  h.controller.start(()=>secondReady++);
+  await flush();
+  assert.deepEqual(first.releases,[true]);
+  assert.equal(first.listenerCount("notification"),0);
+  assert.equal(firstReady,1);
+  assert.equal(secondReady,1);
+  h.controller.close();
 });
