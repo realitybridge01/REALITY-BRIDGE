@@ -27,3 +27,22 @@ export function dispatchSpatialEventNotification(
   try { handler(event); } catch {}
   return true;
 }
+
+
+/**
+ * Reconciles every locally active world after a listener subscription is restored.
+ * A failure waking one world must not prevent the remaining worlds from recovering.
+ */
+export function wakeSpatialWorldDispatchers(
+  worldIds: Iterable<string>,
+  wake: (worldId: string) => void,
+): number {
+  let awakened = 0;
+  for (const worldId of worldIds) {
+    try {
+      wake(worldId);
+      awakened++;
+    } catch {}
+  }
+  return awakened;
+}
