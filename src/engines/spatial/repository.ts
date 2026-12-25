@@ -3,7 +3,7 @@ import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
-import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS,type StaticCollisionObstacle} from "./physics.js";
+import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS,type StaticCollisionObstacle,type StaticCollisionPolygon} from "./physics.js";
 import {calculateBodyBalanceResponse,constrainBodyLocomotion,assertRemoteMovementEnvelope} from "./balance.js";
 import {evaluateContactBodyStability,buildArticulatedBodyPose} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
