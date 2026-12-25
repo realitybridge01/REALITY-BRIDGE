@@ -16,7 +16,7 @@ let spatialListenerReconnect: ReturnType<typeof setTimeout> | null = null;
 let spatialListenerStopped = true;
 let spatialListenerGeneration = 0;
 
-export function startSpatialEventListener(handler: SpatialEventHandler): () => void {
+export function startSpatialEventListener(handler: SpatialEventHandler, onReady?: () => void): () => void {
   if (!pool) return () => {};
   spatialListenerStopped = false;
   const generation = ++spatialListenerGeneration;
@@ -63,6 +63,9 @@ export function startSpatialEventListener(handler: SpatialEventHandler): () => v
     client.on("end", disconnect);
     try {
       await client.query("LISTEN rb_spatial_events");
+      if (!spatialListenerStopped && generation === spatialListenerGeneration && spatialListenerClient === client) {
+        try { onReady?.(); } catch {}
+      }
     } catch {
       disconnect();
     }
