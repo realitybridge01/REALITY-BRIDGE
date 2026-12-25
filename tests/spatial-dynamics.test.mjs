@@ -105,8 +105,12 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
  for(const pose of [fallen,recovering,staggering,standing])for(const [key,value] of Object.entries(pose))if(key!=="handAnchors")assert.ok(Number.isFinite(value));
   assert.ok(fallen.handAnchors&&recovering.handAnchors);
   assert.deepEqual(recovering.handAnchors,fallen.handAnchors);
+  assert.ok(fallen.handAnchors.feet);
+  assert.deepEqual(recovering.handAnchors.feet,fallen.handAnchors.feet);
+  assert.notEqual(fallen.handAnchors.feet.left.x,fallen.handAnchors.feet.right.x);
  const movedRoot=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:900,y:900},handAnchors:fallen.handAnchors});
  assert.deepEqual(movedRoot.handAnchors,fallen.handAnchors);
+ assert.ok(Number.isFinite(movedRoot.handAnchors.feet.left.z));
  const invalidStored=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0,rootPosition:{x:10,y:20},handAnchors:{left:{elbow:{x:1e9,z:0},wrist:{x:0,z:0}},right:{elbow:{x:0,z:0},wrist:{x:0,z:0}}}});
  assert.deepEqual(invalidStored.handAnchors,fallen.handAnchors);
   assert.equal(standing.handAnchors,null);
