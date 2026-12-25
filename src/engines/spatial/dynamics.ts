@@ -182,6 +182,7 @@ export interface HandSupportAnchorPoint {x:number;z:number}
 export interface HandSupportAnchors {
   left:{elbow:HandSupportAnchorPoint;wrist:HandSupportAnchorPoint};
   right:{elbow:HandSupportAnchorPoint;wrist:HandSupportAnchorPoint};
+  feet?:{left:HandSupportAnchorPoint;right:HandSupportAnchorPoint};
 }
 export function validateHandSupportAnchors(value:unknown):HandSupportAnchors|null {
   if(!value||typeof value!=="object")return null;
@@ -198,7 +199,10 @@ export function validateHandSupportAnchors(value:unknown):HandSupportAnchors|nul
     return elbow&&wrist?{elbow,wrist}:null;
   };
   const left=side(root.left),right=side(root.right);
-  return left&&right?{left,right}:null;
+  const feetValue=root.feet as Record<string,unknown>|undefined;
+  const foot=(value:unknown):HandSupportAnchorPoint|null=>point(value);
+  const feet=feetValue&&typeof feetValue==="object"?{left:foot(feetValue.left),right:foot(feetValue.right)}:null;
+  return left&&right?{left,right,...(feet?.left&&feet.right?{feet:{left:feet.left,right:feet.right}}:{})}:null;
 }
 
 export interface JointPoint3D {x:number;y:number;z:number}
@@ -328,7 +332,7 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
   const generatedHandAnchors=(input.state==="fallen"||input.state==="recovering")&&input.rootPosition&&Number.isFinite(input.rootPosition.x)&&Number.isFinite(input.rootPosition.y)?(()=>{
     const reach=Math.max(-0.45,Math.min(0.45,pose.handReach)),c=Math.cos(input.yawRadians),s=Math.sin(input.yawRadians);
     const point=(localX:number,localZ:number)=>({x:input.rootPosition!.x+localX*c+localZ*s,z:input.rootPosition!.y-localX*s+localZ*c});
-    return {left:{elbow:point(-0.39,reach*0.48),wrist:point(-0.43,reach)},right:{elbow:point(0.39,reach*0.48),wrist:point(0.43,reach)}};
+    return {left:{elbow:point(-0.39,reach*0.48),wrist:point(-0.43,reach)},right:{elbow:point(0.39,reach*0.48),wrist:point(0.43,reach)},feet:{left:point(-0.14,0.12),right:point(0.14,0.12)}};
   })():null;
   const suppliedHandAnchors=validateHandSupportAnchors(input.handAnchors);
   return {
