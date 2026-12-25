@@ -776,3 +776,15 @@ Persisted cylinders are conservatively converted to circumscribed 16-sided conve
 **Boundary:** this is a database snapshot loader, not a public route endpoint or movement executor. The caller still has to invoke `planSpatialNavigationRoute` with the returned geometry, authorize access to the world/instance, and re-fetch/replan after geometry changes. Obstacles are currently instance-scoped rather than room-owned, so each room receives the same bounded obstacle set. No migration is introduced.
 
 **Validation status:** source was committed to `main` and fetched back from GitHub for content verification. Build, TypeScript check, automated tests, database integration and runtime validation have not been executed in this session.
+
+### RB-04.65 — Authenticated read-only navigation route service
+
+Adds `src/engines/spatial/navigation-service.ts` and exposes `POST /v1/worlds/:worldId/navigation/route`. The request supplies an `instanceId`, an origin and a destination, each with finite bounded `x`, `y` and `z` coordinates. The route is planned from the persisted geometry snapshot and returned with `readOnly: true`; this endpoint does not mutate membership, presence, movement state or world geometry.
+
+Authorization is checked inside the same repeatable-read database transaction that loads the geometry. The requested instance must belong to the requested world and be running; the caller must have an active membership in that exact world and instance, and the identity must remain active in the transaction snapshot. A world-level membership in a different instance is insufficient. The snapshot still scopes every geometry table by both world and instance IDs.
+
+Malformed request coordinates return HTTP 400, missing instances return 404, inactive or mismatched instance membership returns 409, and unavailable or invalid persisted geometry returns a generic 503 without exposing database details. Route-planning outcomes such as no open path remain normal route results (HTTP 200 with the planner status).
+
+**Boundary:** this is authenticated route computation only. It does not execute movement, reserve portals, guarantee a route remains valid after geometry changes, or authorize crossing when the avatar later moves. The authoritative movement/collision system remains responsible for actual traversal; clients must request a fresh route after relevant geometry changes.
+
+**Validation status:** the service, endpoint and documentation were committed to `main` and fetched back for source verification. Build, TypeScript check, automated tests, API requests and database integration have not been executed in this session.
