@@ -1,6 +1,7 @@
 import { Pool, type PoolClient } from "pg";
 import { dispatchSpatialEventNotification } from "../engines/spatial/event-notification.js";
 import { incrementSpatialMetric } from "../engines/spatial/observability.js";
+import { canScheduleSpatialEventListenerReconnect, isSpatialEventListenerGenerationCurrent } from "../engines/spatial/listener-lifecycle.js";
 
 const pool = process.env.DATABASE_URL
   ? new Pool({
@@ -16,14 +17,16 @@ let spatialListenerClient: PoolClient | null = null;
 let spatialListenerReconnect: ReturnType<typeof setTimeout> | null = null;
 let spatialListenerStopped = true;
 let spatialListenerGeneration = 0;
+let spatialListenerStop: (() => void) | null = null;
 
 export function startSpatialEventListener(handler: SpatialEventHandler, onReady?: () => void): () => void {
   if (!pool) return () => {};
+  spatialListenerStop?.();
   spatialListenerStopped = false;
   const generation = ++spatialListenerGeneration;
 
   const scheduleReconnect = () => {
-    if (spatialListenerStopped || generation !== spatialListenerGeneration || spatialListenerReconnect) return;
+    if (!canScheduleSpatialEventListenerReconnect(spatialListenerStopped, generation, spatialListenerGeneration, spatialListenerReconnect !== null)) return;
     spatialListenerReconnect = setTimeout(() => {
       spatialListenerReconnect = null;
       void connectListener();
@@ -32,7 +35,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
   };
 
   const connectListener = async (): Promise<void> => {
-    if (spatialListenerStopped || generation !== spatialListenerGeneration || spatialListenerClient) return;
+    if (!isSpatialEventListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration) || spatialListenerClient) return;
     let client: PoolClient;
     try {
       client = await pool!.connect();
@@ -41,7 +44,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
       scheduleReconnect();
       return;
     }
-    if (spatialListenerStopped || generation !== spatialListenerGeneration) {
+    if (!isSpatialEventListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration)) {
       client.release();
       return;
     }
@@ -69,7 +72,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
     client.on("end", disconnect);
     try {
       await client.query("LISTEN rb_spatial_events");
-      if (!spatialListenerStopped && generation === spatialListenerGeneration && spatialListenerClient === client) {
+      if (isSpatialEventListenerGenerationCurrent(spatialListenerStopped, generation, spatialListenerGeneration) && spatialListenerClient === client) {
         try { onReady?.(); } catch {}
       }
     } catch {
@@ -78,7 +81,7 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
   };
 
   void connectListener();
-  return () => {
+  const stop = () => {
     if (generation !== spatialListenerGeneration) return;
     spatialListenerStopped = true;
     if (spatialListenerReconnect) clearTimeout(spatialListenerReconnect);
@@ -91,7 +94,10 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
       client.removeAllListeners("end");
       client.release(true);
     }
+    if (spatialListenerStop === stop) spatialListenerStop = null;
   };
+  spatialListenerStop = stop;
+  return stop;
 }
 
 export function getDatabasePool(): Pool {
@@ -115,6 +121,7 @@ export async function checkDatabase(): Promise<{
 }
 
 export async function closeDatabase(): Promise<void> {
+  spatialListenerStop?.();
   spatialListenerStopped = true;
   spatialListenerGeneration++;
   if (spatialListenerReconnect) clearTimeout(spatialListenerReconnect);
