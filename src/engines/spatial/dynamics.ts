@@ -178,6 +178,29 @@ export function evaluateContactBodyStability(input: ContactBodyStabilityInput): 
 }
 
 
+export interface HandSupportAnchorPoint {x:number;z:number}
+export interface HandSupportAnchors {
+  left:{elbow:HandSupportAnchorPoint;wrist:HandSupportAnchorPoint};
+  right:{elbow:HandSupportAnchorPoint;wrist:HandSupportAnchorPoint};
+}
+export function validateHandSupportAnchors(value:unknown):HandSupportAnchors|null {
+  if(!value||typeof value!=="object")return null;
+  const root=value as Record<string,unknown>;
+  const point=(value:unknown):HandSupportAnchorPoint|null=>{
+    if(!value||typeof value!=="object")return null;
+    const p=value as Record<string,unknown>,x=p.x,z=p.z;
+    if(typeof x!=="number"||typeof z!=="number"||!Number.isFinite(x)||!Number.isFinite(z)||Math.abs(x)>1_000_000||Math.abs(z)>1_000_000)return null;
+    return {x,z};
+  };
+  const side=(value:unknown)=>{
+    if(!value||typeof value!=="object")return null;
+    const p=value as Record<string,unknown>,elbow=point(p.elbow),wrist=point(p.wrist);
+    return elbow&&wrist?{elbow,wrist}:null;
+  };
+  const left=side(root.left),right=side(root.right);
+  return left&&right?{left,right}:null;
+}
+
 export interface ArticulatedBodyPose {
   torsoPitch: number;
   torsoRoll: number;
@@ -200,6 +223,7 @@ export interface ArticulatedBodyPoseInput {
   impulseWorld: Vector2;
   yawRadians: number;
   rootPosition?: {x:number;y:number};
+  handAnchors?: unknown;
 }
 
 /** Server-owned bounded pose targets. Angles are radians; rootDrop is meters. */
@@ -262,6 +286,12 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     handReach: 0,
   };
   const scale = input.state === "standing" ? 1 : Math.max(0.35, 1 - input.balance * 0.25);
+  const generatedHandAnchors=(input.state==="fallen"||input.state==="recovering")&&input.rootPosition&&Number.isFinite(input.rootPosition.x)&&Number.isFinite(input.rootPosition.y)?(()=>{
+    const reach=Math.max(-0.45,Math.min(0.45,pose.handReach)),c=Math.cos(input.yawRadians),s=Math.sin(input.yawRadians);
+    const point=(localX:number,localZ:number)=>({x:input.rootPosition!.x+localX*c+localZ*s,z:input.rootPosition!.y-localX*s+localZ*c});
+    return {left:{elbow:point(-0.39,reach*0.48),wrist:point(-0.43,reach)},right:{elbow:point(0.39,reach*0.48),wrist:point(0.43,reach)}};
+  })():null;
+  const suppliedHandAnchors=validateHandSupportAnchors(input.handAnchors);
   return {
     torsoPitch: Math.max(-1.2, Math.min(1.2, pose.torsoPitch * scale)),
     torsoRoll: Math.max(-0.65, Math.min(0.65, pose.torsoRoll * scale)),
@@ -275,10 +305,6 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rootDrop: Math.max(0, Math.min(0.7, pose.rootDrop)),
     handSupport: Math.max(0, Math.min(1, pose.handSupport)),
     handReach: Math.max(-0.45, Math.min(0.45, pose.handReach)),
-    handAnchors: (input.state==="fallen"||input.state==="recovering")&&input.rootPosition&&Number.isFinite(input.rootPosition.x)&&Number.isFinite(input.rootPosition.y)?(()=>{
-      const reach=Math.max(-0.45,Math.min(0.45,pose.handReach)),c=Math.cos(input.yawRadians),s=Math.sin(input.yawRadians);
-      const point=(localX:number,localZ:number)=>({x:input.rootPosition!.x+localX*c+localZ*s,z:input.rootPosition!.y-localX*s+localZ*c});
-      return {left:{elbow:point(-0.39,reach*0.48),wrist:point(-0.43,reach)},right:{elbow:point(0.39,reach*0.48),wrist:point(0.43,reach)}};
-    })():null,
+    handAnchors: input.state==="fallen"||input.state==="recovering"?(suppliedHandAnchors??generatedHandAnchors):null,
   };
 }
