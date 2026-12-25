@@ -1,4 +1,5 @@
 import type {PoolClient,QueryResultRow} from "pg";
+import {createHash} from "node:crypto";
 import {getDatabasePool} from "../../system/database.js";
 import type {SpatialRoom,RoomPortal,RoomPoint} from "./rooms.js";
 import type {SpatialNavigationWall} from "./navigation-geometry.js";
@@ -20,7 +21,9 @@ export interface PersistedSpatialNavigationGeometry {
  rooms:SpatialRoom[];
  portals:RoomPortal[];
  walls:SpatialNavigationWall[];
+ obstacles:SpatialNavigationObstaclePolygon[];
  obstaclesByRoom:Record<string,SpatialNavigationObstaclePolygon[]>;
+ geometryRevision:string;
 }
 function finite(value:unknown):number {
  const number=typeof value==="number"?value:typeof value==="string"&&value.trim()!==""?Number(value):NaN;
@@ -121,9 +124,18 @@ export async function loadPersistedSpatialNavigationGeometry(worldId:string,inst
   if(totalVertices>MAX_OBSTACLE_VERTICES)throw new Error("spatial_navigation_obstacle_vertex_limit_exceeded");
   const obstaclesByRoom:Record<string,SpatialNavigationObstaclePolygon[]>={};
   for(const room of rooms)obstaclesByRoom[room.id]=obstacles;
+  // Hash the complete normalized snapshot, including obstacles even when no rooms exist.
+  const canonical={
+   worldId,instanceId,
+   rooms:[...rooms].sort((a,b)=>a.id.localeCompare(b.id)),
+   portals:[...portals].sort((a,b)=>a.id.localeCompare(b.id)),
+   walls:[...walls].sort((a,b)=>a.id.localeCompare(b.id)),
+   obstacles:[...obstacles].sort((a,b)=>a.id.localeCompare(b.id)),
+  };
+  const geometryRevision=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 
   await client.query("COMMIT");
-  return{worldId,instanceId,rooms,portals,walls,obstaclesByRoom};
+  return{worldId,instanceId,rooms,portals,walls,obstacles,obstaclesByRoom,geometryRevision};
  }catch(error){
   try{await client.query("ROLLBACK");}catch{}
   throw error;
