@@ -13,7 +13,7 @@ test("centered center of mass is stable inside the support polygon",()=>{
 });
 
 test("an impulse shifts the projected center of mass toward the edge",()=>{
- const result=evaluateSupportStability({...base,impulse:{x:180,y:0}});
+ const result=evaluateSupportStability({...base,impulse:{x:30,y:0}});
  assert.ok(result.projectedCenterOfMass.x>0);
  assert.ok(result.stabilityMarginM<0.18);
  assert.equal(result.state,"staggering");
