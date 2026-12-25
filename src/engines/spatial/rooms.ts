@@ -54,6 +54,6 @@ export function findRoomPath(connections:RoomConnection[],fromRoomId:string,toRo
  if(fromRoomId===toRoomId)return[fromRoomId];
  const adjacency=new Map<string,string[]>();for(const edge of connections){if(!edge||typeof edge.fromRoomId!=='string'||typeof edge.toRoomId!=='string')throw new Error('spatial_room_graph_invalid');const list=adjacency.get(edge.fromRoomId)??[];list.push(edge.toRoomId);adjacency.set(edge.fromRoomId,list);}
  const queue=[fromRoomId],previous=new Map<string,string|null>([[fromRoomId,null]]);
- for(let cursor=0;cursor<queue.length&&queue.length<=512;cursor++){const current=queue[cursor];for(const next of (adjacency.get(current)??[]).sort()){if(previous.has(next))continue;previous.set(next,current);if(next===toRoomId){const path=[next];let node:string|null=current;while(node){path.push(node);node=previous.get(node)??null;}return path.reverse();}queue.push(next);}}
+ for(let cursor=0;cursor<queue.length&&queue.length<=512;cursor++){const current=queue[cursor];for(const next of (adjacency.get(current)??[]).sort()){if(previous.has(next))continue;previous.set(next,current);if(next===toRoomId){const path=[next];let node:string|null=current;while(node){path.push(node);node=previous.get(node)??null;}return path.reverse();}queue.push(next);if(queue.length>512)throw new Error('spatial_room_graph_limit_exceeded');}}
  return null;
 }
