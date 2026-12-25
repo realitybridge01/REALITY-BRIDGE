@@ -730,3 +730,14 @@ A successful result contains the ordered room IDs and the exact portal transitio
 The planner is a pure, topological service. It does **not** calculate door-center waypoints, steering vectors, navmeshes, obstacle-aware geometric paths, movement commands, access permissions, or live door subscriptions. A caller must reload current portal state and replan after a door changes; this function does not cache routes or guarantee that a portal remains open after planning.
 
 **Validation status:** implementation and focused tests are committed to `main` and fetched back for content verification. Build, typecheck, automated tests and runtime/database validation have not been executed in this session.
+
+
+### RB-04.61 — Geometric portal waypoints
+
+Adds `src/engines/spatial/navigation-geometry.ts` with `planSpatialNavigationGeometry`. It takes the RB-04.60 topological route plus the current instance-scoped wall geometry and resolves each traversed opening into three ordered points: approach, threshold and exit. The approach/exit side is selected from the source and destination room centroids, not from a client-provided direction.
+
+The planner checks that the referenced wall and opening exist, that the wall opening is currently open, and that its width can fit the configured body diameter plus clearance. The default horizontal body radius is 0.38 m with 0.10 m clearance on each side; a narrower portal returns `portal_too_narrow`. Wall geometry and options are bounded and validated. The crossing elevation must fall inside the wall's vertical interval.
+
+**Boundary:** these are portal waypoints, not a complete path through a room. This slice does not run A*, navmesh search, obstacle avoidance between the avatar and approach point, dynamic steering, collision simulation, door interaction/authorization, or movement execution. The caller must fetch current active wall geometry and replan when a portal changes. No database query, API endpoint, migration or client integration is added.
+
+**Validation status:** implementation and focused tests are committed to `main` and fetched back for content verification. Build, typecheck, automated tests and runtime/database validation have not been executed in this session.
