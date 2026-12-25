@@ -28,9 +28,10 @@ test("production spatial listener receives a committed PostgreSQL notification a
   const ready=new Promise(resolve=>{resolveReady=resolve;});
   const received=new Promise(resolve=>{resolveEvent=resolve;});
   let stop=()=>{};
+  let notificationCount=0;
   try{
     stop=startSpatialEventListener(
-      event=>resolveEvent(event),
+      event=>{notificationCount++;resolveEvent(event);},
       ()=>resolveReady(),
     );
     await withTimeout(ready);
@@ -39,6 +40,15 @@ test("production spatial listener receives a committed PostgreSQL notification a
       JSON.stringify({worldId,cursor}),
     ]);
     assert.deepEqual(await withTimeout(received),{worldId,cursor});
+    assert.equal(notificationCount,1);
+    stop();
+    await closeDatabase();
+    await publisher.query("SELECT pg_notify($1,$2)",[
+      "rb_spatial_events",
+      JSON.stringify({worldId,cursor:"90071992547409932"}),
+    ]);
+    await new Promise(resolve=>setTimeout(resolve,200));
+    assert.equal(notificationCount,1,"closed listener must not dispatch later notifications");
   }finally{
     stop();
     await closeDatabase();
