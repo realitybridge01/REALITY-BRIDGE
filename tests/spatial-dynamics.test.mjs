@@ -78,3 +78,24 @@ test("contact stability rejects non-finite orientation and out-of-range balance"
  assert.throws(()=>evaluateContactBodyStability({...base,yawRadians:Infinity}),/invalid_contact_body_stability_input/);
  assert.throws(()=>evaluateContactBodyStability({...base,baseBalance:2}),/invalid_contact_body_stability_input/);
 });
+
+
+import {buildArticulatedBodyPose} from "../dist/engines/spatial/dynamics.js";
+
+test("server articulated poses are bounded and distinguish fall from recovery",()=>{
+ const impulseWorld={x:16,y:4};
+ const fallen=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0});
+ const recovering=buildArticulatedBodyPose({state:"recovering",balance:0.45,impulseWorld,yawRadians:0});
+ const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0});
+ assert.ok(fallen.rootDrop>recovering.rootDrop);
+ assert.ok(recovering.rootDrop>standing.rootDrop);
+ assert.ok(fallen.leftKneeFlex>recovering.leftKneeFlex);
+ for(const pose of [fallen,recovering,standing])for(const value of Object.values(pose))assert.ok(Number.isFinite(value));
+ assert.ok(fallen.rootDrop<=0.7);
+ assert.ok(Math.abs(fallen.torsoPitch)<=1.2);
+});
+
+test("server articulated pose rejects invalid physical inputs",()=>{
+ assert.throws(()=>buildArticulatedBodyPose({state:"fallen",balance:2,impulseWorld:{x:0,y:0},yawRadians:0}),/invalid_articulated_pose_input/);
+ assert.throws(()=>buildArticulatedBodyPose({state:"fallen",balance:0.5,impulseWorld:{x:Infinity,y:0},yawRadians:0}),/invalid_articulated_pose_input/);
+});
