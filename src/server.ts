@@ -16,7 +16,7 @@ import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createW
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { resolveSpatialEventCursor } from "./engines/spatial/event-cursor.js";
-import { incrementSpatialMetric, observeSpatialDuration, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
+import { incrementSpatialMetric, observeSpatialDuration, observeSpatialEventAge, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
@@ -63,9 +63,10 @@ function flushWorldEvents(stream:WorldStream):void {
   try{stream.response.write(frame);}catch{stream.response.destroy();return;}
  }
 }
-async function pollWorldDispatcher(worldId:string):Promise<void>{
+async function pollWorldDispatcher(worldId:string, notificationReceivedAt?:number):Promise<void>{
  const dispatcher=worldDispatchers.get(worldId);
  if(!dispatcher||dispatcher.busy)return;
+ if(notificationReceivedAt!==undefined)observeSpatialDuration("notification_to_poll",Math.max(0,Date.now()-notificationReceivedAt));
  const registered=worldStreamsByWorld.get(worldId);
  if(registered){
   for(const stream of registered){
@@ -86,9 +87,10 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
   if(!behind.length)return;
   const minimumCursor=behind.reduce((minimum,stream)=>BigInt(stream.cursor)<minimum?BigInt(stream.cursor):minimum,BigInt(behind[0]!.cursor)).toString();
   const identities=[...new Set(behind.map(stream=>stream.identityId))];
-  const changed=await getDatabasePool().query<{identity_id:string;cursor:string}>("SELECT own.identity_id,MAX(e.id)::text AS cursor FROM rb_spatial_events e JOIN rb_world_memberships subject ON subject.id=e.membership_id AND subject.membership_state='active' JOIN rb_world_memberships own ON own.world_id=subject.world_id AND own.instance_id=subject.instance_id AND own.identity_id=ANY($4::uuid[]) AND own.membership_state='active' WHERE e.world_id=$1 AND e.id>$2 AND e.id<=$3 GROUP BY own.identity_id",[worldId,minimumCursor,highWater,identities]);
+  const changed=await getDatabasePool().query<{identity_id:string;cursor:string;latest_event_at:string}>("SELECT own.identity_id,MAX(e.id)::text AS cursor,MAX(e.recorded_at)::text AS latest_event_at FROM rb_spatial_events e JOIN rb_world_memberships subject ON subject.id=e.membership_id AND subject.membership_state='active' JOIN rb_world_memberships own ON own.world_id=subject.world_id AND own.instance_id=subject.instance_id AND own.identity_id=ANY($4::uuid[]) AND own.membership_state='active' WHERE e.world_id=$1 AND e.id>$2 AND e.id<=$3 GROUP BY own.identity_id",[worldId,minimumCursor,highWater,identities]);
   const changedByIdentity=new Map<string,string>();
-  for(const row of changed.rows)changedByIdentity.set(row.identity_id,row.cursor);
+  const eventTimestampByIdentity=new Map<string,string>();
+  for(const row of changed.rows){changedByIdentity.set(row.identity_id,row.cursor);eventTimestampByIdentity.set(row.identity_id,row.latest_event_at);}
   const targets=planSpatialReconciliation(behind.map(stream=>({identityId:stream.identityId,cursor:stream.cursor})),highWater,changedByIdentity);
   const snapshots=new Map<string,Promise<unknown>>();
   for(let index=0;index<behind.length;index++){
@@ -109,6 +111,8 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
      if(stream.response.destroyed||stream.response.writableEnded)continue;
      if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
      stream.response.write("id: "+highWater+"\nevent: presence\ndata: "+JSON.stringify({presence,snapshot:true,replay:true,cursor:highWater})+"\n\n");
+     const eventRecordedAt=eventTimestampByIdentity.get(stream.identityId);
+     if(eventRecordedAt)observeSpatialEventAge(eventRecordedAt);
     }catch{if(!stream.response.destroyed&&!stream.response.writableEnded)stream.response.destroy();}
    }else{
     incrementSpatialMetric("dispatcher_cursor_only");
@@ -948,7 +952,7 @@ const server = createServer((req, res) => {
 });
 
 let shuttingDown = false;
-const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { void pollWorldDispatcher(worldId); }, () => { for (const worldId of worldDispatchers.keys()) void pollWorldDispatcher(worldId); });
+const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { const receivedAt=Date.now(); void pollWorldDispatcher(worldId,receivedAt); }, () => { for (const worldId of worldDispatchers.keys()) void pollWorldDispatcher(worldId); });
 let bodySimulationBusy=false;
 const bodySimulationTimer=setInterval(()=>{
  if(bodySimulationBusy||shuttingDown)return;
