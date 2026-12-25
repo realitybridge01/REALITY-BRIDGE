@@ -15,7 +15,7 @@ import { updateAvatarProfile, listAvatarRevisions, approveFaceReconstruction } f
 import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
-import { resolveSpatialEventCursor } from "./engines/spatial/event-cursor.js";
+import { resolveSpatialEventCursor, resolveSpatialResumeCursor } from "./engines/spatial/event-cursor.js";
 import { validateSpatialClientAck } from "./engines/spatial/client-ack.js";
 import { incrementSpatialMetric, observeSpatialDuration, observeSpatialEventAge, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
@@ -499,7 +499,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(worldStreamCount>=MAX_WORLD_STREAMS_PER_WORLD)return json(res,429,{error:"world_stream_capacity"});
         const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
         const highWater=String(high.rows[0]?.cursor??"0");
-        const cursor=resolveSpatialEventCursor(req.headers["last-event-id"],highWater);
+        const savedAck=await getDatabasePool().query<{cursor:string}>(
+          "SELECT cursor::text AS cursor FROM rb_spatial_client_acknowledgements WHERE world_id=$1 AND identity_id=$2 AND session_id=$3",
+          [id,session.identityId,session.sessionId],
+        );
+        const cursor=resolveSpatialResumeCursor(req.headers["last-event-id"],savedAck.rows[0]?.cursor,highWater);
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,cursor,ready:false,pending:[]};
         registerWorldStream(stream);
         res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);removeWorldStream(stream);});
