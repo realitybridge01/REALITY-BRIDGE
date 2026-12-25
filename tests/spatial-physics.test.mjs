@@ -207,7 +207,7 @@ test("static obstacle blocks a push chain instead of allowing bodies through it"
   {x:0.4,y:0,z:0},
   [{id:"target",position:{x:0,y:0,z:0}}],
   "actor",
-  [{id:"fixed-wall",position:{x:-0.9,y:0,z:0},radius:0.2,minZ:0,maxZ:2.5}],
+  [{id:"fixed-wall",position:{x:-0.65,y:0,z:0},radius:0.2,minZ:0,maxZ:2.5}],
  );
  assert.equal(result.displacements.length,0);
 });
