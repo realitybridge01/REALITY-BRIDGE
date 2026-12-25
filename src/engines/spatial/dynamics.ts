@@ -201,6 +201,20 @@ export function validateHandSupportAnchors(value:unknown):HandSupportAnchors|nul
   return left&&right?{left,right}:null;
 }
 
+export interface JointPoint3D {x:number;y:number;z:number}
+export function constrainTwoBoneTarget(root:JointPoint3D,target:JointPoint3D,upperLength:number,lowerLength:number,floorY=0.105):JointPoint3D {
+  const values=[root.x,root.y,root.z,target.x,target.y,target.z,upperLength,lowerLength,floorY];
+  if(!values.every(Number.isFinite)||upperLength<=0||lowerLength<=0||floorY<0)throw new Error("invalid_two_bone_constraint_input");
+  const constrained={x:target.x,y:Math.max(floorY,target.y),z:target.z};
+  let dx=constrained.x-root.x,dy=constrained.y-root.y,dz=constrained.z-root.z;
+  let distance=Math.hypot(dx,dy,dz);
+  const minimum=Math.abs(upperLength-lowerLength)+0.001,maximum=upperLength+lowerLength-0.001;
+  if(distance<1e-6){dx=0;dy=-1;dz=0;distance=1;}
+  const bounded=Math.max(minimum,Math.min(maximum,distance));
+  const scale=bounded/distance;
+  return {x:root.x+dx*scale,y:Math.max(floorY,root.y+dy*scale),z:root.z+dz*scale};
+}
+
 export interface ArticulatedBodyPose {
   torsoPitch: number;
   torsoRoll: number;
