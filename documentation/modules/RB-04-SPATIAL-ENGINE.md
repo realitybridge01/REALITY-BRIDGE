@@ -541,3 +541,19 @@ Se extraen predicados puros para comprobar que una generación sigue vigente y p
 Se agregan tres pruebas unitarias para generación vigente, generación obsoleta y programación única del reintento.
 
 **Límite de verificación:** las pruebas cubren los predicados de control, no una conexión PostgreSQL simulada ni fallos TCP reales. No se ejecutaron build, typecheck ni pruebas en esta sesión. La reconexión real y el apagado del pool aún requieren prueba de integración con PostgreSQL.
+
+
+### RB-04.47 — Pruebas deterministas del ciclo de vida del listener
+
+Se extrajo `createSpatialEventListenerController` a `src/engines/spatial/listener-lifecycle.ts`. El controlador recibe dependencias para conectar, despachar notificaciones, programar/cancelar temporizadores y registrar transiciones. El adaptador de producción en `src/system/database.ts` lo conecta al `Pool` de PostgreSQL y conserva las métricas existentes.
+
+La suite `tests/spatial-listener-lifecycle.test.mjs` utiliza clientes simulados con interfaz compatible con `PoolClient` y temporizadores controlados. Cubre:
+- conexión y ejecución de `LISTEN rb_spatial_events`;
+- despacho solo del canal espacial;
+- desconexión por `error` y `end` sin duplicar reintentos;
+- reconexión tras ejecutar el temporizador;
+- cancelación del reintento al detener;
+- cierre mientras `connect()` sigue pendiente;
+- reemplazo de un listener por otro.
+
+Estas pruebas ejercitan el controlador y el adaptador simulado; **no sustituyen** una prueba de PostgreSQL real ni simulan una caída TCP del servidor. No se ejecutaron build, typecheck o pruebas en este cambio. La validación de integración contra PostgreSQL configurado sigue pendiente.
