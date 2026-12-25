@@ -99,19 +99,25 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
    if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
    if(target?.reconcile){
     incrementSpatialMetric("dispatcher_reconciliations");
+    incrementSpatialMetric("dispatcher_reconciliations");
     let snapshot=snapshots.get(stream.identityId);
     if(!snapshot){snapshot=getWorldPresence(worldId,stream.identityId);snapshots.set(stream.identityId,snapshot);}
     try{
+     const snapshotStartedAt=Date.now();
      const presence=await snapshot;
+     observeSpatialDuration("dispatcher_snapshot",Date.now()-snapshotStartedAt);
+     incrementSpatialMetric("dispatcher_snapshots");
      if(stream.response.destroyed||stream.response.writableEnded)continue;
      if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
      stream.response.write("id: "+highWater+"\nevent: presence\ndata: "+JSON.stringify({presence,snapshot:true,replay:true,cursor:highWater})+"\n\n");
     }catch{if(!stream.response.destroyed&&!stream.response.writableEnded)stream.response.destroy();}
    }else{
+    incrementSpatialMetric("dispatcher_cursor_only");
     stream.response.write("id: "+highWater+"\nevent: cursor\ndata: "+JSON.stringify({cursor:highWater})+"\n\n");
    }
   }
  }catch{
+  incrementSpatialMetric("dispatcher_poll_errors");
   for(const stream of streams)if(!stream.response.destroyed&&!stream.response.writableEnded)stream.response.destroy();
  }finally{observeSpatialDuration("dispatcher_poll",Date.now()-pollStartedAt);dispatcher.busy=false;}
 }
@@ -121,13 +127,14 @@ function ensureWorldDispatcher(worldId:string):void{
  worldDispatchers.set(worldId,dispatcher);
 }
 function registerWorldStream(stream:WorldStream):void{
+ incrementSpatialMetric("streams_opened");
  worldStreams.add(stream);
  let streams=worldStreamsByWorld.get(stream.worldId);
  if(!streams){streams=new Set<WorldStream>();worldStreamsByWorld.set(stream.worldId,streams);}
  streams.add(stream);
 }
 function removeWorldStream(stream:WorldStream):void{
- worldStreams.delete(stream);
+ if(worldStreams.delete(stream))incrementSpatialMetric("streams_closed");
  const streams=worldStreamsByWorld.get(stream.worldId);
  streams?.delete(stream);
  if(streams&&!streams.size)worldStreamsByWorld.delete(stream.worldId);
