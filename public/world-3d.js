@@ -120,6 +120,7 @@ if (canvas && fallback) {
         const serverPose=reaction?.pose&&typeof reaction.pose==="object"?reaction.pose:null;
         const serverPoseWeight=serverPose?(reaction?.bodyState==="fallen"||reaction?.bodyState==="recovering"?1-balanceAge:reaction?.bodyState==="staggering"?balanceEnvelope:0):0;
         const poseNumber=(name,fallback=0)=>{const value=Number(serverPose?.[name]);return Number.isFinite(value)?value*serverPoseWeight:fallback;};
+        const bodyShiftX=comShiftX+poseNumber("supportShiftX");
         const nx=Number(reaction?.normal?.x)||0,nz=Number(reaction?.normal?.y)||0;
         const ix=Number(reaction?.impulse?.x)||nx,iz=Number(reaction?.impulse?.y)||nz;
         const rx=recoil*nx*.19+balanceEnvelope*ix*.12,rz=recoil*nz*.19+balanceEnvelope*iz*.12;
@@ -129,17 +130,18 @@ if (canvas && fallback) {
         const headTilt=serverPose?poseNumber("headPitch"):-torsoTilt*.48,armTilt=torsoTilt*.72;
         const rootDrop=serverPose?poseNumber("rootDrop"):fallAmount*.42;
         const torsoY=.86+bob-rootDrop*.68,headY=1.66+bob-rootDrop,armY=.94+bob-rootDrop*.45,legY=.30+bob-rootDrop*.16;
-        const torsoCenter=worldPoint(comShiftX,torsoY,comShiftZ);cubeTilt(vp,torsoCenter.x,torsoCenter.y,torsoCenter.z,.52,1.02-fallAmount*.30,.30,color,torsoTilt);
-        const headCenter=worldPoint(comShiftX-headLag*nx,headY,comShiftZ-headLag*nz);if(!(isOwn&&drawFaceHead(vp,headCenter.x,headCenter.z,state,time)))cubeTilt(vp,headCenter.x,headCenter.y,headCenter.z,.42,.42,.42,headColor,headTilt);
+        const torsoCenter=worldPoint(bodyShiftX,torsoY,comShiftZ);cubeTilt(vp,torsoCenter.x,torsoCenter.y,torsoCenter.z,.52,1.02-fallAmount*.30,.30,color,torsoTilt);
+        const headCenter=worldPoint(bodyShiftX-headLag*nx,headY,comShiftZ-headLag*nz);if(!(isOwn&&drawFaceHead(vp,headCenter.x,headCenter.z,state,time)))cubeTilt(vp,headCenter.x,headCenter.y,headCenter.z,.42,.42,.42,headColor,headTilt);
         const recoveryStep=balanceEnvelope*.16,stepX=ix*recoveryStep,stepZ=iz*recoveryStep;
         const shoulderY=1.17+bob-fallAmount*.22,hipY=.55+bob-fallAmount*.08;
         const cy=Math.cos(yaw),sy=Math.sin(yaw);
         const worldPoint=(localX,y,localZ)=>({x:x+localX*cy+localZ*sy+rx,y,z:z-localX*sy+localZ*cy+rz});
         for(const side of [-1,1]){
-          const shoulder=worldPoint(comShiftX+side*(.29+shoulderBias),shoulderY,comShiftZ);
+          const shoulder=worldPoint(bodyShiftX+side*(.29+shoulderBias),shoulderY,comShiftZ);
           const armRaise=serverPose?poseNumber(side===-1?"leftArmRaise":"rightArmRaise"):0;
           const elbowFlex=serverPose?poseNumber(side===-1?"leftElbowFlex":"rightElbowFlex"):0;
-          const handSupport=serverPose?poseNumber("handSupport"):0;
+          const handLoad=serverPose?Math.max(0,Math.min(1,Number(serverPose[side===-1?"leftHandLoad":"rightHandLoad"])||0)):0;
+          const handSupport=serverPose?poseNumber("handSupport")*handLoad:0;
           const handReach=serverPose?Number(serverPose.handReach||0)*serverPoseWeight:0;
           const elbowFree=worldPoint(comShiftX+side*(.29+shoulderBias+.08+swing*.28)+ix*fallAmount*.05,shoulderY-.30+fallAmount*.10+armRaise*.20,comShiftZ+side*.025);
           const wristFree=worldPoint(comShiftX+side*(.29+shoulderBias+.12+swing*.48)+ix*fallAmount*.05,shoulderY-.59+fallAmount*.22+armRaise*.34+elbowFlex*.08,comShiftZ+side*.045);
@@ -155,7 +157,7 @@ if (canvas && fallback) {
           bone(vp,shoulder,elbow,.145,.17,color);bone(vp,elbow,wrist,.125,.145,color);
           cube(vp,elbow.x,elbow.y,elbow.z,.15,.15,.16,color);
           cube(vp,wrist.x,wrist.y,wrist.z,.17,.075,.20,color);
-          const hip=worldPoint(comShiftX+side*.14,hipY,comShiftZ);
+          const hip=worldPoint(bodyShiftX+side*.14,hipY,comShiftZ);
           const gaitPhase=phase+(side===1?Math.PI:0),stride=moving?Math.sin(gaitPhase):0,lift=moving?Math.max(0,Math.cos(gaitPhase))*.13:0;
           const planted=walkWeight>.85&&Math.cos(gaitPhase)<0;
           const lockKey=String(avatarKey)+":"+(side===1?"left":"right");
@@ -169,7 +171,8 @@ if (canvas && fallback) {
           if(planted){foot.x=lock.x;foot.y=.055;foot.z=lock.z;}
           lock.planted=planted;lock.lastSeen=time;
           if(walkWeight<.02){lock.planted=false;}
-          const kneeFlex=serverPose?poseNumber(side===-1?"leftKneeFlex":"rightKneeFlex"):0;
+          const legLoad=serverPose?Math.max(0,Math.min(1,Number(serverPose[side===-1?"leftLegLoad":"rightLegLoad"])||0))*serverPoseWeight:0;
+          const kneeFlex=serverPose?poseNumber(side===-1?"leftKneeFlex":"rightKneeFlex")+legLoad*.18:0;
           const ankle={x:foot.x-.10*sy+kneeFlex*.075*cy,y:Math.max(.075,foot.y+.04),z:foot.z-.10*cy-kneeFlex*.075*sy};
           const knee=solveTwoBone(hip,ankle,.31,.30,[0,0,side*.9]);
           bone(vp,hip,knee,.16,.19,color);bone(vp,knee,ankle,.135,.16,color);bone(vp,ankle,foot,.105,.12,color);
