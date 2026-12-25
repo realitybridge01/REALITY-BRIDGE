@@ -19,12 +19,14 @@ const counterNames = [
 ] as const;
 
 type CounterName = typeof counterNames[number];
-type DurationName = "dispatcher_poll" | "dispatcher_snapshot";
+type DurationName = "dispatcher_poll" | "dispatcher_snapshot" | "notification_to_poll" | "event_to_sse_write";
 
 const counters: Record<CounterName, number> = Object.fromEntries(counterNames.map((name) => [name, 0])) as Record<CounterName, number>;
 const durations: Record<DurationName, { count: number; totalMs: number; maxMs: number }> = {
   dispatcher_poll: { count: 0, totalMs: 0, maxMs: 0 },
   dispatcher_snapshot: { count: 0, totalMs: 0, maxMs: 0 },
+  notification_to_poll: { count: 0, totalMs: 0, maxMs: 0 },
+  event_to_sse_write: { count: 0, totalMs: 0, maxMs: 0 },
 };
 
 export function incrementSpatialMetric(name: CounterName, amount = 1): void {
@@ -38,6 +40,13 @@ export function observeSpatialDuration(name: DurationName, durationMs: number): 
   metric.count += 1;
   metric.totalMs += durationMs;
   metric.maxMs = Math.max(metric.maxMs, durationMs);
+}
+
+export function observeSpatialEventAge(recordedAt: string | Date, nowMs = Date.now()): boolean {
+  const timestamp = recordedAt instanceof Date ? recordedAt.getTime() : Date.parse(recordedAt);
+  if (!Number.isFinite(timestamp) || !Number.isFinite(nowMs) || timestamp > nowMs) return false;
+  observeSpatialDuration("event_to_sse_write", nowMs - timestamp);
+  return true;
 }
 
 export function spatialMetricsSnapshot(gauges: {
