@@ -24,7 +24,7 @@ import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceB
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
 import { validateMobilitySensorObservation } from "./engines/spatial/mobility-sensor.js";
-import { getAuthorizedSpatialNavigationRoute, validateSpatialNavigationExecution } from "./engines/spatial/navigation-service.js";
+import { getAuthorizedSpatialNavigationRoute, getAuthorizedSpatialNavigationProgress, validateSpatialNavigationExecution } from "./engines/spatial/navigation-service.js";
 import { recordMobilitySensorObservation } from "./engines/spatial/mobility-sensor-repository.js";
 import { validateCreateAvatar } from "./engines/avatar/types.js";
 import { createFaceCaptureSet, type FaceCaptureUpload } from "./engines/avatar/face-capture-intake.js";
@@ -449,7 +449,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
   const worldPath=new URL(req.url??"/","http://localhost").pathname;
-  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack|navigation\/route))?$/i.test(worldPath)){
+  if(worldPath==="/v1/worlds"||/^\/v1\/worlds\/[0-9a-f-]{36}(?:\/(publish|maintenance|instances|enter|leave|presence|events|control|move|nearby|safety-zones|safety-status|mobility-signal|telemetry-ping|ack|navigation\/route|navigation\/progress))?$/i.test(worldPath)){
     const auth=req.headers.authorization;
     const token=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).trim():"";
     const session=await findActiveSession(token);
@@ -477,6 +477,38 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           const code=error instanceof Error?error.message:"spatial_navigation_unavailable";
           if(code==="spatial_navigation_instance_not_found")return json(res,404,{error:"world_instance_not_found"});
           if(code==="spatial_navigation_request_invalid")return json(res,400,{error:"spatial_navigation_request_invalid"});
+          return json(res,503,{error:"spatial_navigation_unavailable"});
+        }
+      }
+      if(req.method==="POST"&&action==="navigation/progress"){
+        let body:unknown;try{body=await readJson(req);}catch{return json(res,400,{error:"invalid_request"});}
+        if(!body||typeof body!=="object"||Array.isArray(body))return json(res,400,{error:"invalid_request"});
+        const input=body as Record<string,unknown>;
+        const position=input.position&&typeof input.position==="object"&&!Array.isArray(input.position)?input.position as Record<string,unknown>:null;
+        if(typeof input.instanceId!=="string"||!/^[0-9a-f-]{36}$/i.test(input.instanceId)
+          ||!input.origin||typeof input.origin!=="object"||Array.isArray(input.origin)
+          ||!input.destination||typeof input.destination!=="object"||Array.isArray(input.destination)
+          ||!position||typeof position.x!=="number"||typeof position.y!=="number"
+          ||!Number.isFinite(position.x)||!Number.isFinite(position.y)
+          ||!Number.isInteger(input.nextWaypointIndex)||typeof input.expectedGeometryRevision!=="string"||!/^[a-f0-9]{64}$/.test(input.expectedGeometryRevision))
+          return json(res,400,{error:"spatial_navigation_request_invalid"});
+        try{
+          const result=await getAuthorizedSpatialNavigationProgress({
+            worldId:id,instanceId:input.instanceId,identityId:session.identityId,
+            request:{origin:input.origin as {position:{x:number;y:number};z:number},destination:input.destination as {position:{x:number;y:number};z:number}},
+            position:{x:position.x as number,y:position.y as number},
+            nextWaypointIndex:input.nextWaypointIndex as number,
+            expectedGeometryRevision:input.expectedGeometryRevision,
+          });
+          if(!result.authorized){
+            if(result.reason==="spatial_navigation_geometry_changed")return json(res,409,{error:result.reason,geometryRevision:result.geometryRevision});
+            return json(res,409,{error:result.reason});
+          }
+          return json(res,200,{route:result.route,progress:result.progress,geometryRevision:result.geometryRevision,advisory:true});
+        }catch(error){
+          const code=error instanceof Error?error.message:"spatial_navigation_unavailable";
+          if(code==="spatial_navigation_instance_not_found")return json(res,404,{error:"world_instance_not_found"});
+          if(code==="spatial_navigation_request_invalid"||code.startsWith("spatial_navigation_progress_"))return json(res,400,{error:code});
           return json(res,503,{error:"spatial_navigation_unavailable"});
         }
       }
