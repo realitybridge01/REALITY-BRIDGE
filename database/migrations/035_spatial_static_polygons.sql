@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS rb_spatial_static_polygons (
  world_id UUID NOT NULL,
  instance_id UUID NOT NULL,
  polygon_key TEXT NOT NULL CHECK(polygon_key ~ '^[a-zA-Z0-9_-]{2,96}$'),
- vertices JSONB NOT NULL CHECK(jsonb_typeof(vertices)='array'),
+ vertices JSONB NOT NULL CHECK(jsonb_typeof(vertices)='array' AND jsonb_array_length(vertices) BETWEEN 4 AND 129),
  min_x DOUBLE PRECISION NOT NULL,
  max_x DOUBLE PRECISION NOT NULL,
  min_y DOUBLE PRECISION NOT NULL,
