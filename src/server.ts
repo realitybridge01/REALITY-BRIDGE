@@ -31,14 +31,13 @@ const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
 const MAX_BODY_BYTES = 64 * 1024;
 
-type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> | null; ready: boolean; sequence: number; pending: string[] };
+type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> | null; replayTimer: ReturnType<typeof setInterval> | null; replayBusy: boolean; cursor: number; ready: boolean; pending: string[] };
 const worldStreams = new Set<WorldStream>();
 const MAX_PENDING_WORLD_EVENTS = 256;
 const MAX_WORLD_STREAM_BUFFER_BYTES = 1024 * 1024;
 function emitWorldEvent(stream:WorldStream,event:string,payload:unknown):void {
  if(stream.response.destroyed||stream.response.writableEnded)return;
- stream.sequence+=1;
- const frame=`id: ${stream.sequence}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+ const frame=`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
  if(!stream.ready){
   if(stream.pending.length>=MAX_PENDING_WORLD_EVENTS){stream.response.destroy();return;}
   stream.pending.push(frame);
@@ -55,6 +54,25 @@ function flushWorldEvents(stream:WorldStream):void {
   if(stream.response.destroyed||stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();return;}
   try{stream.response.write(frame);}catch{stream.response.destroy();return;}
  }
+}
+async function pollWorldStream(stream:WorldStream):Promise<void>{
+ if(stream.replayBusy||!stream.ready||stream.response.destroyed||stream.response.writableEnded)return;
+ stream.replayBusy=true;
+ try{
+  const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[stream.worldId]);
+  const highWater=Number(high.rows[0]?.cursor??0);
+  if(!Number.isSafeInteger(highWater)||highWater<=stream.cursor)return;
+  const relevant=await getDatabasePool().query<{id:string}>("SELECT e.id::text AS id FROM rb_spatial_events e WHERE e.world_id=$1 AND e.id>$2 AND e.id<=$3 AND EXISTS(SELECT 1 FROM rb_world_memberships own JOIN rb_world_memberships subject ON subject.world_id=own.world_id AND subject.instance_id=own.instance_id WHERE own.world_id=e.world_id AND own.identity_id=$4 AND own.membership_state='active' AND subject.id=e.membership_id AND subject.membership_state='active') ORDER BY e.id LIMIT 1",[stream.worldId,stream.cursor,highWater,stream.identityId]);
+  stream.cursor=highWater;
+  if(stream.response.destroyed||stream.response.writableEnded)return;
+  if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();return;}
+  if(relevant.rows.length){
+   const presence=await getWorldPresence(stream.worldId,stream.identityId);
+   if(stream.response.destroyed||stream.response.writableEnded)return;
+   stream.response.write("id: "+highWater+"\\nevent: presence\\ndata: "+JSON.stringify({presence,snapshot:true,replay:true,cursor:highWater})+"\\n\\n");
+  }else{stream.response.write("id: "+highWater+"\\nevent: cursor\\ndata: "+JSON.stringify({cursor:highWater})+"\\n\\n");}
+ }catch{if(!stream.response.destroyed&&!stream.response.writableEnded)stream.response.destroy();}
+ finally{stream.replayBusy=false;}
 }
 async function broadcastBodyState(event:{worldId:string;identityId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number;pose:import("./engines/spatial/dynamics.js").ArticulatedBodyPose}):Promise<void>{
  if(!event.avatarId)return;
@@ -373,9 +391,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
-        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,ready:false,sequence:0,pending:[]};
+        const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
+        const highWater=Number(high.rows[0]?.cursor??0);
+        const requestedCursor=Number(req.headers["last-event-id"]??0);
+        const cursor=Number.isSafeInteger(requestedCursor)&&requestedCursor>=0&&requestedCursor<=highWater?requestedCursor:highWater;
+        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,replayTimer:null,replayBusy:false,cursor,ready:false,pending:[]};
         worldStreams.add(stream);
-        res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);worldStreams.delete(stream);});
+        res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);if(stream.replayTimer)clearInterval(stream.replayTimer);worldStreams.delete(stream);});
         let initial;
         try{initial=await getWorldPresence(id,session.identityId);}catch{
           worldStreams.delete(stream);
@@ -383,11 +405,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           res.end();return;
         }
         res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
-        res.write("retry: 3000\n");
+        res.write("retry: 3000\\n");
         if(res.destroyed){worldStreams.delete(stream);return;}
-        res.write(`event: presence\ndata: ${JSON.stringify({presence:initial,snapshot:true})}\n\n`);
+        res.write("id: "+cursor+"\\nevent: presence\\ndata: "+JSON.stringify({presence:initial,snapshot:true,cursor})+"\\n\\n");
         flushWorldEvents(stream);
-        stream.heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\n\n");}catch{res.destroy();}}},20000);
+        stream.heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\\n\\n");}catch{res.destroy();}}},20000);
+        stream.replayTimer=setInterval(()=>{void pollWorldStream(stream);},500);
         return;
       }
       if(req.method==="POST"&&action==="mobility-signal"){
