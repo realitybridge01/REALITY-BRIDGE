@@ -625,3 +625,19 @@ La consulta de cuerpos candidatos se amplía para cubrir no solo el contacto ini
 La operación de movimiento continúa serializada con un advisory transaction lock por `world_id`, antes de bloquear filas de membresía. Esto evita que dos movimientos simultáneos del mismo mundo resuelvan usando el mismo estado anterior. El bloqueo es más amplio que una instancia: distintas instancias del mismo mundo también se serializan. Es una decisión conservadora de seguridad, con coste potencial de concurrencia.
 
 **Pendiente de validación:** build, typecheck, tests automatizados, prueba PostgreSQL con dos transacciones concurrentes y medición del impacto del radio ampliado en el límite de 256 candidatos. No se afirma todavía que las colisiones multiusuario estén certificadas en ejecución.
+
+
+### RB-04.53 — Propagación acotada de empujes entre cuerpos
+
+El resolvedor de desplazamientos deja de descartar automáticamente un empuje cuyo destino está ocupado por un tercer cuerpo. Ahora intenta propagar el desplazamiento en la misma dirección mediante una cadena determinista.
+
+- Los candidatos se procesan por identificador estable.
+- Cada cuerpo puede desplazarse como máximo 0.12 m respecto de su posición inicial durante una resolución.
+- La cadena tiene un máximo de 16 cuerpos y 8 niveles de profundidad.
+- Cada intento trabaja sobre una copia provisional de las posiciones. Si un bloqueo no puede desplazarse dentro de los límites, ese intento se descarta sin aplicar movimientos parciales.
+- Si la cadena se completa, se consolidan juntos los desplazamientos resultantes y se devuelve una posición final por membresía. El repositorio persiste esos cambios dentro de la transacción espacial existente, incrementando la secuencia y registrando eventos para cada cuerpo desplazado.
+- Se agregan pruebas de propagación a un segundo y tercer cuerpo y de determinismo frente al orden de entrada.
+
+La propagación es una aproximación discreta de contacto horizontal; no es todavía un solver de dinámica rígida, masa, fricción ni conservación física de energía. Tampoco resuelve una simulación global de todos los cuerpos en movimiento al mismo instante: los movimientos entrantes siguen serializados por el bloqueo transaccional del mundo.
+
+**Pendiente de validación:** ejecutar build, typecheck y tests; probar cadenas con PostgreSQL real, conflictos de secuencia de múltiples clientes y límites de profundidad/cantidad; verificar que eventos y snapshots reflejen todas las membresías desplazadas. No se declara certificada la dinámica multiusuario hasta completar esas pruebas.
