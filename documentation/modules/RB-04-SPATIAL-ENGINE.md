@@ -641,3 +641,17 @@ El resolvedor de desplazamientos deja de descartar automáticamente un empuje cu
 La propagación es una aproximación discreta de contacto horizontal; no es todavía un solver de dinámica rígida, masa, fricción ni conservación física de energía. Tampoco resuelve una simulación global de todos los cuerpos en movimiento al mismo instante: los movimientos entrantes siguen serializados por el bloqueo transaccional del mundo.
 
 **Pendiente de validación:** ejecutar build, typecheck y tests; probar cadenas con PostgreSQL real, conflictos de secuencia de múltiples clientes y límites de profundidad/cantidad; verificar que eventos y snapshots reflejen todas las membresías desplazadas. No se declara certificada la dinámica multiusuario hasta completar esas pruebas.
+
+
+### RB-04.54 — Invariante de separación del resultado multi-cuerpo
+
+Después de combinar las cadenas de empuje aceptadas, el resolvedor valida la disposición final antes de devolverla al repositorio:
+
+- Cada cuerpo desplazado debe conservar la separación mínima respecto del avatar que inició el movimiento.
+- Cada par de cuerpos desplazados debe conservar la separación horizontal mínima cuando sus intervalos verticales se solapan.
+- Si la combinación de cadenas produce una superposición, se lanza `collision_resolution_incomplete`; la transacción espacial no debe persistir posiciones parciales.
+- Se añade una prueba que comprueba la separación final entre el actor y todos los cuerpos desplazados, además de la separación entre cada pareja de cuerpos desplazados.
+
+La comprobación es deliberadamente conservadora: valida las entidades que fueron desplazadas por esta resolución, no repara superposiciones preexistentes entre cuerpos que no participaron. El broad phase sigue limitado a los candidatos consultados y no equivale a una simulación global de toda la instancia.
+
+**Pendiente:** ejecutar build, typecheck y suite automatizada; validar en PostgreSQL que una cadena aceptada actualiza todas las membresías, secuencias, eventos y auditorías dentro de una sola transacción, y que cualquier error revierte el conjunto completo. No se declara validación de runtime en esta etapa.
