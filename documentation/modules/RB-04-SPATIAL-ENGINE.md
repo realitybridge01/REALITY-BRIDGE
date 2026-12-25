@@ -799,3 +799,16 @@ POST /v1/worlds/:worldId/navigation/route devuelve geometryRevision junto con la
 La comparación y el cálculo se realizan sobre el mismo snapshot de geometría que alimenta el planificador. No se añade una migración: la revisión es derivada y no se almacena. La huella identifica el contenido geométrico normalizado cargado, no sustituye la autorización de movimiento ni bloquea cambios posteriores a la respuesta. El motor de movimiento debe seguir validando colisiones, portales y permisos al ejecutar cada desplazamiento.
 
 **Validación:** archivos actualizados en main y recuperados desde GitHub para verificar el contenido. No se ejecutaron build, TypeScript, pruebas unitarias, llamadas API ni integración PostgreSQL en este entorno.
+
+
+### RB-04.67 — Prevalidación de vigencia antes de recorrer una ruta
+
+Se incorpora `POST /v1/worlds/:worldId/navigation/validate`, autenticado por sesión. Recibe `instanceId` y `expectedGeometryRevision`, vuelve a cargar el snapshot persistido con autorización de pertenencia activa a esa instancia y compara su SHA-256 con la revisión de la ruta.
+
+- HTTP 200: `{ valid: true, geometryRevision, readOnly: true }`; la revisión sigue vigente en el snapshot consultado.
+- HTTP 409: `spatial_navigation_geometry_changed` y la revisión actual cuando cambió la geometría, o `active_instance_membership_required` si la identidad ya no pertenece activamente a esa instancia.
+- HTTP 400: parámetros inválidos; HTTP 404: instancia inexistente/no disponible; HTTP 503: fallo de lectura.
+
+El cliente debe ejecutar esta prevalidación inmediatamente antes de iniciar un tramo y solicitar una ruta nueva ante un 409. Es una comprobación de preejecución, no una reserva ni un bloqueo de geometría: puede existir una modificación después de la respuesta. Por eso no autoriza por sí sola movimiento ni sustituye las colisiones, límites y permisos que `updateSpatialPresence` aplica dentro de su propia transacción para cada desplazamiento. La ruta continúa siendo un plan de solo lectura.
+
+**Validación:** código y documentación escritos en `main` y recuperados desde GitHub para inspección de contenido. No se ejecutaron compilación, typecheck, pruebas automatizadas, llamadas HTTP ni integración PostgreSQL.
