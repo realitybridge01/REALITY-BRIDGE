@@ -15,7 +15,7 @@ import { updateAvatarProfile, listAvatarRevisions, approveFaceReconstruction } f
 import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
-import { resolveSpatialEventCursor, resolveSpatialResumeCursor } from "./engines/spatial/event-cursor.js";
+import { resolveSpatialResumeCursor } from "./engines/spatial/event-cursor.js";
 import { validateSpatialClientAck } from "./engines/spatial/client-ack.js";
 import { incrementSpatialMetric, observeSpatialDuration, observeSpatialEventAge, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
