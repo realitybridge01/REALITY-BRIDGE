@@ -80,3 +80,30 @@ test("stationary overlap resolution does not invent a push impulse",()=>{
  );
  assert.equal(result.displacements.length,0);
 });
+
+
+test("collision resolution rejects non-finite and out-of-range positions",()=>{
+ assert.throws(()=>resolveBodyCollisions({x:0,y:0,z:0},{x:NaN,y:0,z:0},[],"self"),/invalid_collision_input/);
+ assert.throws(()=>resolveBodyCollisions({x:0,y:0,z:Infinity},{x:0,y:0,z:0},[],"self"),/invalid_collision_input/);
+ assert.throws(()=>resolveBodyCollisions({x:0,y:0,z:0},{x:1000001,y:0,z:0},[],"self"),/invalid_collision_input/);
+});
+
+test("collision resolution rejects invalid nearby bodies and duplicate identifiers",()=>{
+ assert.throws(()=>resolveBodyCollisions({x:0,y:0,z:0},{x:0,y:0,z:0},[{id:"other",position:{x:NaN,y:0,z:0}}],"self"),/invalid_collision_input/);
+ assert.throws(()=>resolveBodyCollisions({x:0,y:0,z:0},{x:0,y:0,z:0},[
+  {id:"other",position:{x:0,y:0,z:0}},
+  {id:"other",position:{x:1,y:0,z:0}},
+ ],"self"),/invalid_collision_input/);
+});
+
+test("collision resolution enforces a bounded nearby-body workload",()=>{
+ const nearby=Array.from({length:257},(_,index)=>({id:"body-"+index,position:{x:index+1,y:0,z:0}}));
+ assert.throws(()=>resolveBodyCollisions({x:0,y:0,z:0},{x:0,y:0,z:0},nearby,"self"),/invalid_collision_input/);
+});
+
+test("collision resolution accepts the maximum bounded nearby-body workload",()=>{
+ const nearby=Array.from({length:256},(_,index)=>({id:"body-"+index,position:{x:1000+index,y:0,z:0}}));
+ const result=resolveBodyCollisions({x:0,y:0,z:0},{x:0,y:0,z:0},nearby,"self");
+ assert.deepEqual(result.contacts,[]);
+ assert.deepEqual(result.displacements,[]);
+});
