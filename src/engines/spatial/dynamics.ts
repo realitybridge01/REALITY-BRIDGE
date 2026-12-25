@@ -1,0 +1,81 @@
+export interface Vector2 { x: number; y: number }
+export interface SupportStabilityInput {
+  /** Horizontal support polygon in avatar-local meters, ordered around its perimeter. */
+  supportPolygon: Vector2[];
+  /** Horizontal center-of-mass projection in avatar-local meters. */
+  centerOfMass: Vector2;
+  /** Current horizontal center-of-mass velocity in meters per second. */
+  velocity: Vector2;
+  /** Horizontal contact impulse in newton-seconds. */
+  impulse: Vector2;
+  /** Body mass in kilograms. */
+  massKg: number;
+  /** Center-of-mass height above the support plane in meters. */
+  centerOfMassHeightM: number;
+}
+export interface SupportStabilityResult {
+  projectedCenterOfMass: Vector2;
+  insideSupport: boolean;
+  /** Positive inside, zero on the boundary, negative outside; meters. */
+  stabilityMarginM: number;
+  state: "standing" | "staggering" | "fallen";
+}
+const GRAVITY_MPS2 = 9.80665;
+const MAX_POLYGON_VERTICES = 16;
+const MAX_ABS_COORDINATE_M = 5;
+
+function finiteVector(value: Vector2): boolean {
+  return Number.isFinite(value.x) && Number.isFinite(value.y)
+    && Math.abs(value.x) <= MAX_ABS_COORDINATE_M
+    && Math.abs(value.y) <= MAX_ABS_COORDINATE_M;
+}
+
+/**
+ * Estimates whether the avatar's projected center of mass remains over its
+ * support polygon after a horizontal impulse. This is a bounded stability
+ * test, not a full rigid-body or articulated-joint simulation.
+ */
+export function evaluateSupportStability(input: SupportStabilityInput): SupportStabilityResult {
+  const { supportPolygon, centerOfMass, velocity, impulse, massKg, centerOfMassHeightM } = input;
+  if (!Array.isArray(supportPolygon) || supportPolygon.length < 3 || supportPolygon.length > MAX_POLYGON_VERTICES
+    || !supportPolygon.every(finiteVector) || !finiteVector(centerOfMass) || !finiteVector(velocity) || !finiteVector(impulse)
+    || !Number.isFinite(massKg) || massKg < 20 || massKg > 300
+    || !Number.isFinite(centerOfMassHeightM) || centerOfMassHeightM < 0.3 || centerOfMassHeightM > 2.5) {
+    throw new Error("invalid_support_stability_input");
+  }
+
+  const flightScale = Math.sqrt(centerOfMassHeightM / GRAVITY_MPS2);
+  const projectedCenterOfMass = {
+    x: centerOfMass.x + (velocity.x + impulse.x / massKg) * flightScale,
+    y: centerOfMass.y + (velocity.y + impulse.y / massKg) * flightScale,
+  };
+  let twiceArea = 0;
+  let minimumDistance = Infinity;
+  let inside = true;
+  let winding = 0;
+  for (let index = 0; index < supportPolygon.length; index += 1) {
+    const a = supportPolygon[index];
+    const b = supportPolygon[(index + 1) % supportPolygon.length];
+    const edgeX = b.x - a.x;
+    const edgeY = b.y - a.y;
+    const relativeX = projectedCenterOfMass.x - a.x;
+    const relativeY = projectedCenterOfMass.y - a.y;
+    const cross = edgeX * relativeY - edgeY * relativeX;
+    twiceArea += a.x * b.y - b.x * a.y;
+    if (Math.abs(cross) > 1e-9) {
+      const sign = Math.sign(cross);
+      if (winding === 0) winding = sign;
+      else if (sign !== winding) inside = false;
+    }
+    const edgeLength = Math.hypot(edgeX, edgeY);
+    if (edgeLength > 1e-9) minimumDistance = Math.min(minimumDistance, Math.abs(cross) / edgeLength);
+  }
+  if (Math.abs(twiceArea) < 1e-6 || !Number.isFinite(minimumDistance)) throw new Error("invalid_support_polygon");
+  const stabilityMarginM = inside ? minimumDistance : -minimumDistance;
+  return {
+    projectedCenterOfMass,
+    insideSupport: inside,
+    stabilityMarginM,
+    state: !inside ? "fallen" : stabilityMarginM < 0.06 ? "staggering" : "standing",
+  };
+}
