@@ -52,6 +52,15 @@ function nearestPolygonBoundary(point:{x:number;y:number},vertices:Array<{x:numb
  }
  return best;
 }
+function segmentsIntersect(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number},d:{x:number;y:number}):boolean{
+ const orient=(p:{x:number;y:number},q:{x:number;y:number},r:{x:number;y:number})=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+ const o1=orient(a,b,c),o2=orient(a,b,d),o3=orient(c,d,a),o4=orient(c,d,b);
+ return ((o1>=0&&o2<=0)||(o1<=0&&o2>=0))&&((o3>=0&&o4<=0)||(o3<=0&&o4>=0));
+}
+function segmentCrossesPolygon(a:{x:number;y:number},b:{x:number;y:number},vertices:Array<{x:number;y:number}>):boolean{
+ for(let i=0;i<vertices.length-1;i++)if(segmentsIntersect(a,b,vertices[i],vertices[i+1]))return true;
+ return false;
+}
 function pointInsidePolygon(point:{x:number;y:number},vertices:Array<{x:number;y:number}>):boolean{
  let inside=false;
  for(let i=0,j=vertices.length-2;i<vertices.length-1;j=i++){
@@ -186,19 +195,26 @@ export function resolveBodyCollisions(
       if (position.z >= polygon.maxZ || position.z + BODY_HEIGHT_METERS <= polygon.minZ) continue;
       const nearest=nearestPolygonBoundary(position,polygon.vertices);
       const inside=pointInsidePolygon(position,polygon.vertices);
-      if (!inside && nearest.distance >= BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS) continue;
+      const crossed=!pointInsidePolygon(current,polygon.vertices)
+        && segmentCrossesPolygon(current,proposed,polygon.vertices);
+      if (!inside && !crossed && nearest.distance >= BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS) continue;
       const startNearest=nearestPolygonBoundary(current,polygon.vertices);
-      let nx=position.x-nearest.x,ny=position.y-nearest.y,length=Math.hypot(nx,ny);
-      if (!inside && startNearest.distance > BODY_RADIUS_METERS + SEPARATION_EPSILON_METERS) {
-        nx=current.x-startNearest.x;ny=current.y-startNearest.y;length=Math.hypot(nx,ny);
+      const boundary=crossed&&!inside?startNearest:nearest;
+      let nx=position.x-boundary.x,ny=position.y-boundary.y,length=Math.hypot(nx,ny);
+      if (crossed&&!inside || (inside && pointInsidePolygon(current,polygon.vertices)===false)) {
+        nx=current.x-boundary.x;ny=current.y-boundary.y;length=Math.hypot(nx,ny);
+      } else if (inside) {
+        const cx=polygon.vertices.slice(0,-1).reduce((sum,p)=>sum+p.x,0)/(polygon.vertices.length-1);
+        const cy=polygon.vertices.slice(0,-1).reduce((sum,p)=>sum+p.y,0)/(polygon.vertices.length-1);
+        nx=boundary.x-cx;ny=boundary.y-cy;length=Math.hypot(nx,ny);
       }
       if (length<1e-6) {
         const cx=polygon.vertices.slice(0,-1).reduce((sum,p)=>sum+p.x,0)/(polygon.vertices.length-1);
         const cy=polygon.vertices.slice(0,-1).reduce((sum,p)=>sum+p.y,0)/(polygon.vertices.length-1);
-        nx=nearest.x-cx;ny=nearest.y-cy;length=Math.hypot(nx,ny)||1;
+        nx=boundary.x-cx;ny=boundary.y-cy;length=Math.hypot(nx,ny)||1;
       }
-      position={...position,x:nearest.x+nx/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS),
-        y:nearest.y+ny/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS)};
+      position={...position,x:boundary.x+nx/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS),
+        y:boundary.y+ny/length*(BODY_RADIUS_METERS+SEPARATION_EPSILON_METERS)};
       changed=true;
     }
     if (!changed) break;
