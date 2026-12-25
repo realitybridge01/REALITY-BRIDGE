@@ -681,3 +681,19 @@ Migration `034_spatial_static_obstacles.sql` adds `rb_spatial_static_obstacles`.
 The integration affects only `remote` virtual movement. Physical LIVE presence is not blocked or redirected by virtual scene geometry. Obstacles are not yet exposed through a management API, editor, or authoring UI; this migration provides persistence and runtime consumption only. Polygonal walls, openings, dynamic doors, movable scene objects, obstacle versioning/cache invalidation, and administrative authorization remain future work.
 
 **Rollout:** migration 034 must be applied before deploying code that reads `rb_spatial_static_obstacles`. Existing worlds remain unchanged because the table starts empty. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed here.
+
+### RB-04.57 — Persisted convex polygon collision
+
+Migration `035_spatial_static_polygons.sql` introduces `rb_spatial_static_polygons`, scoped to a single world instance with a composite foreign key. The movement transaction loads only polygons whose stored XY bounds overlap the swept actor path and whose vertical interval can intersect the avatar. The query is capped at 257 rows; more than 256 candidates fails closed.
+
+The initial geometry contract is deliberately bounded:
+- One closed ring with 3–128 unique vertices.
+- Convex polygons only; concave or open rings are rejected by the runtime resolver.
+- Local-meter coordinates bounded to the world coordinate limit.
+- Vertical interval controls whether the footprint blocks movement.
+- Polygon footprints are treated as solid static geometry; avatars cannot enter them, and movement segments crossing the footprint are stopped to prevent tunneling.
+- Push-chain destinations are also checked against polygon footprints.
+
+This is a solid-footprint primitive, not yet a full architectural wall system. It can represent solid building footprints and terrain blockers, but not room interiors with wall openings, doors, windows, holes, concave outlines, multiple rings, or movable geometry. Those require a separate boundary/portal model and authoring workflow. No public polygon CRUD API or editor is included yet.
+
+**Rollout:** apply migration 034 and then 035 before deploying the corresponding movement code. Both tables are empty after migration, so existing worlds have no new collision geometry until operators populate them through a future authorized authoring path. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed here.
