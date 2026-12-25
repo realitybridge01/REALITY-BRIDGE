@@ -697,3 +697,14 @@ The initial geometry contract is deliberately bounded:
 This is a solid-footprint primitive, not yet a full architectural wall system. It can represent solid building footprints and terrain blockers, but not room interiors with wall openings, doors, windows, holes, concave outlines, multiple rings, or movable geometry. Those require a separate boundary/portal model and authoring workflow. No public polygon CRUD API or editor is included yet.
 
 **Rollout:** apply migration 034 and then 035 before deploying the corresponding movement code. Both tables are empty after migration, so existing worlds have no new collision geometry until operators populate them through a future authorized authoring path. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed here.
+### RB-04.58 — Wall segments and traversable portals
+
+Migration `036_spatial_walls_and_portals.sql` adds `rb_spatial_walls`, scoped to one world instance. A wall is a bounded 2D segment with thickness and a vertical interval. Its `openings` array stores normalized intervals along the segment (`start`/`end`, 0–1) and a state:
+- `open`: the interval is removed from the solid wall, allowing traversal when the opening is wide enough for the avatar capsule.
+- `closed`: the interval remains solid and blocks movement, providing the first door-state primitive.
+
+The authoritative movement transaction loads nearby active walls with a 257-row sentinel and passes them to the collision resolver. The resolver checks wall thickness, vertical clearance, push-chain destinations and final separation. Wall and portal geometry is instance-isolated. Physical LIVE movement is not constrained by virtual walls.
+
+This establishes line-segment walls and door-like openings, not a complete room graph or architectural editor. It does not yet model hinged/sliding door animation, access permissions, portal links between separately streamed regions, windows with glass/material behavior, wall-mounted objects, acoustic propagation, or room topology. Opening state is currently persisted as geometry data; a dedicated authorized door-control API and interaction events remain future work.
+
+**Rollout:** apply migrations 034, 035 and 036 before deploying the matching movement code. Existing worlds remain unchanged until wall rows are authored. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed.
