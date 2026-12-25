@@ -406,12 +406,14 @@ El ID es global, no consecutivo por mundo: los huecos entre eventos de un mismo 
 
 ### RB-04.36 — Reconciliación SSE con cursor durable
 
-El servidor lee el cursor global de `rb_spatial_events` como texto y lo compara con `BigInt`, evitando la pérdida de precisión de JavaScript `Number` frente a un PostgreSQL `BIGSERIAL`. `Last-Event-ID` se valida; valores ausentes, malformados o futuros se restablecen al high-water mark del mundo.
+El servidor lee el cursor global de `rb_spatial_events` como texto y lo compara con `BigInt`, evitando la pérdida de precisión de JavaScript `Number` frente a un PostgreSQL `BIGSERIAL`. La migración `030_spatial_event_commit_order.sql` elimina el `DEFAULT nextval` y asigna el ID desde un trigger `BEFORE INSERT`, después de adquirir un advisory lock transaccional por mundo. Así, dos transacciones del mismo mundo no pueden reservar cursores efectivos en un orden distinto al de sus commits. `Last-Event-ID` se valida; valores ausentes, malformados o futuros se restablecen al high-water mark del mundo.
 
 Cada conexión inicia con una instantánea de presencia y un ID SSE durable. Después consulta el registro cada 500 ms. Si existen eventos posteriores en la misma instancia del participante, genera una instantánea actualizada con el cursor más reciente. Si solo avanzó el registro en otra instancia, emite un evento `cursor` sin contenido de presencia, de modo que el cliente avance su checkpoint sin recibir datos de otra instancia.
 
 El filtro de recuperación exige que el evento pertenezca a una membresía activa de la misma instancia que la identidad conectada. No transmite directamente el payload histórico de eventos de otros participantes. El cliente conserva el último ID por mundo en `localStorage` y lo envía como `Last-Event-ID` al reconectar.
 
 **Semántica deliberada:** esta versión ofrece recuperación de estado mediante snapshots reconciliados, no reproducción exacta de cada evento de contacto o animación. Los eventos transitorios ocurridos durante una desconexión no se recrean; el estado espacial y corporal persistente se vuelve a consultar. El log es append-only y todavía no tiene política de retención, por lo que el cursor sigue siendo válido mientras se conserve la tabla.
+
+**Orden del cursor:** la garantía de orden es por mundo. El trigger usa la misma clave de advisory lock que la serialización del movimiento remoto; el ID efectivo se obtiene después de adquirir el lock y el lock se conserva hasta el commit. Los IDs de mundos diferentes pueden intercalarse, lo cual es válido porque las consultas siempre filtran por `world_id`.
 
 **Operación y límites:** el sondeo ocurre cada 500 ms por stream, con un máximo de dos streams por identidad. Es una primera implementación funcional, no una estrategia de fan-out para escala masiva; más adelante convendrá sustituir el sondeo individual por un dispatcher compartido por mundo y una política de retención/reinicio explícita.
