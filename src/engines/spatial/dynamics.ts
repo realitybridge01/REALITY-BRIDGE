@@ -176,3 +176,90 @@ export function evaluateContactBodyStability(input: ContactBodyStabilityInput): 
     impulseWorld: input.impulseWorld,
   };
 }
+
+
+export interface ArticulatedBodyPose {
+  torsoPitch: number;
+  torsoRoll: number;
+  headPitch: number;
+  leftArmRaise: number;
+  rightArmRaise: number;
+  leftElbowFlex: number;
+  rightElbowFlex: number;
+  leftKneeFlex: number;
+  rightKneeFlex: number;
+  rootDrop: number;
+}
+
+export interface ArticulatedBodyPoseInput {
+  state: "standing" | "staggering" | "fallen" | "recovering";
+  balance: number;
+  impulseWorld: Vector2;
+  yawRadians: number;
+}
+
+/** Server-owned bounded pose targets. Angles are radians; rootDrop is meters. */
+export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): ArticulatedBodyPose {
+  if (!Number.isFinite(input.yawRadians) || !Number.isFinite(input.balance)
+    || input.balance < 0 || input.balance > 1 || !finiteImpulse(input.impulseWorld)) {
+    throw new Error("invalid_articulated_pose_input");
+  }
+  const c = Math.cos(input.yawRadians), s = Math.sin(input.yawRadians);
+  const localX = input.impulseWorld.x * c + input.impulseWorld.y * s;
+  const localY = -input.impulseWorld.x * s + input.impulseWorld.y * c;
+  const magnitude = Math.min(1, Math.hypot(localX, localY) / 35);
+  const side = Math.abs(localX) > 0.01 ? Math.sign(localX) : 1;
+  const forward = Math.abs(localY) > 0.01 ? Math.sign(localY) : 1;
+  const pose: ArticulatedBodyPose = input.state === "fallen" ? {
+    torsoPitch: -forward * (0.72 + magnitude * 0.28),
+    torsoRoll: side * (0.18 + magnitude * 0.22),
+    headPitch: forward * 0.38,
+    leftArmRaise: 0.72 + Math.max(0, side) * 0.22,
+    rightArmRaise: 0.72 + Math.max(0, -side) * 0.22,
+    leftElbowFlex: 0.78,
+    rightElbowFlex: 0.78,
+    leftKneeFlex: 1.05,
+    rightKneeFlex: 1.05,
+    rootDrop: 0.62,
+  } : input.state === "recovering" ? {
+    torsoPitch: -forward * 0.32,
+    torsoRoll: side * 0.08,
+    headPitch: 0.12,
+    leftArmRaise: 0.42,
+    rightArmRaise: 0.42,
+    leftElbowFlex: 0.58,
+    rightElbowFlex: 0.58,
+    leftKneeFlex: 0.72,
+    rightKneeFlex: 0.72,
+    rootDrop: 0.24,
+  } : input.state === "staggering" ? {
+    torsoPitch: -forward * (0.12 + magnitude * 0.24),
+    torsoRoll: side * (0.08 + magnitude * 0.14),
+    headPitch: forward * 0.12,
+    leftArmRaise: 0.18 + Math.max(0, side) * 0.22,
+    rightArmRaise: 0.18 + Math.max(0, -side) * 0.22,
+    leftElbowFlex: 0.34,
+    rightElbowFlex: 0.34,
+    leftKneeFlex: 0.22,
+    rightKneeFlex: 0.22,
+    rootDrop: 0.06,
+  } : {
+    torsoPitch: 0, torsoRoll: 0, headPitch: 0,
+    leftArmRaise: 0, rightArmRaise: 0,
+    leftElbowFlex: 0.08, rightElbowFlex: 0.08,
+    leftKneeFlex: 0, rightKneeFlex: 0, rootDrop: 0,
+  };
+  const scale = input.state === "standing" ? 1 : Math.max(0.35, 1 - input.balance * 0.25);
+  return {
+    torsoPitch: Math.max(-1.2, Math.min(1.2, pose.torsoPitch * scale)),
+    torsoRoll: Math.max(-0.65, Math.min(0.65, pose.torsoRoll * scale)),
+    headPitch: Math.max(-0.55, Math.min(0.55, pose.headPitch * scale)),
+    leftArmRaise: Math.max(0, Math.min(1.35, pose.leftArmRaise * scale)),
+    rightArmRaise: Math.max(0, Math.min(1.35, pose.rightArmRaise * scale)),
+    leftElbowFlex: Math.max(0, Math.min(1.4, pose.leftElbowFlex)),
+    rightElbowFlex: Math.max(0, Math.min(1.4, pose.rightElbowFlex)),
+    leftKneeFlex: Math.max(0, Math.min(1.4, pose.leftKneeFlex)),
+    rightKneeFlex: Math.max(0, Math.min(1.4, pose.rightKneeFlex)),
+    rootDrop: Math.max(0, Math.min(0.7, pose.rootDrop)),
+  };
+}
