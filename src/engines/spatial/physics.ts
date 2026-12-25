@@ -27,6 +27,31 @@ export interface CollisionResolution {
 const BODY_RADIUS_METERS = 0.38;
 const BODY_HEIGHT_METERS = 1.75;
 const SEPARATION_EPSILON_METERS = 0.015;
+const MAX_NEARBY_BODIES = 256;
+const MAX_ABS_WORLD_COORDINATE = 1_000_000;
+
+function isValidPosition(value: BodyPosition): boolean {
+  return !!value && Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z)
+    && Math.abs(value.x) <= MAX_ABS_WORLD_COORDINATE
+    && Math.abs(value.y) <= MAX_ABS_WORLD_COORDINATE
+    && Math.abs(value.z) <= MAX_ABS_WORLD_COORDINATE;
+}
+
+function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, nearby: NearbyBody[], selfId: string): void {
+  if (!isValidPosition(current) || !isValidPosition(proposed)
+    || typeof selfId !== "string" || selfId.length < 1 || selfId.length > 128
+    || !Array.isArray(nearby) || nearby.length > MAX_NEARBY_BODIES) {
+    throw new Error("invalid_collision_input");
+  }
+  const identifiers = new Set<string>();
+  for (const body of nearby) {
+    if (!body || typeof body.id !== "string" || body.id.length < 1 || body.id.length > 128
+      || !isValidPosition(body.position) || identifiers.has(body.id)) {
+      throw new Error("invalid_collision_input");
+    }
+    identifiers.add(body.id);
+  }
+}
 
 /**
  * Server-authoritative horizontal capsule approximation.
@@ -39,6 +64,7 @@ export function resolveBodyCollisions(
   nearby: NearbyBody[],
   selfId: string,
 ): CollisionResolution {
+  validateCollisionInput(current, proposed, nearby, selfId);
   let position = { ...proposed };
   const contacts: BodyContact[] = [];
   const ordered = [...nearby].filter((body) => body.id !== selfId).sort((a, b) => a.id.localeCompare(b.id));
