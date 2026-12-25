@@ -495,3 +495,14 @@ El cliente web procesa los eventos durables `presence` y `cursor`, espera un `re
 Se corrigen dos expresiones de ruta internas que no incluían `events` ni `telemetry-ping` en el segundo matcher; ambas rutas quedaban bloqueadas antes de alcanzar sus manejadores aunque la validación exterior las admitía. El matcher interno ahora contempla también `ack`.
 
 **Límites:** `requestAnimationFrame` confirma que el navegador llegó al siguiente ciclo de renderizado tras actualizar el estado; no demuestra que cada píxel haya sido presentado físicamente por el panel. La latencia incluye el viaje del ACK HTTP de regreso al servidor y no es una medida de percepción humana. Los ACK se retienen por sesión; la migración crea `rb_purge_spatial_client_acknowledgements(interval)`, que permite purgar filas con una retención elegida entre 1 y 90 días. La operación debe programarse y supervisarse; la función no crea un cron automáticamente. La migración 033 no está aplicada y no se han ejecutado build, typecheck, pruebas ni validación multi-réplica en este entorno.
+
+
+### RB-04.43 — Recuperación monotónica entre réplicas
+
+La reconexión SSE consulta el ACK persistido para la combinación exacta de mundo, identidad autenticada y sesión autenticada. El cursor de reanudación es el mayor entre `Last-Event-ID` del navegador y el ACK durable, siempre limitado al high-water actual de PostgreSQL. Un cursor guardado futuro o malformado no se acepta. El servidor sigue enviando una instantánea inicial del estado actual antes de reanudar el flujo.
+
+La migración 033 vincula las filas ACK mediante claves foráneas a mundo, identidad y sesión; borrar una sesión elimina sus confirmaciones. La función de purga utiliza delimitadores PL/pgSQL válidos y limita la retención solicitada a 1–90 días.
+
+Se añaden pruebas unitarias de reanudación para cursor atrasado, cursor más nuevo, ACK futuro, cursor ausente, datos malformados y precisión BIGINT.
+
+**Alcance:** la lógica y la migración quedan implementadas en el repositorio. No se ejecutó PostgreSQL real ni una prueba de dos procesos API. La notificación LISTEN/NOTIFY existente permite que cada réplica despierte su dispatcher local; esa propiedad aún requiere validación con las migraciones 031–033 aplicadas.
