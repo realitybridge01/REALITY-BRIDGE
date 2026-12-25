@@ -44,14 +44,14 @@ export function planSpatialNavigationRoute(
  let current={position:request.origin.position,z:request.origin.z};
  let totalDistanceM=0;
  const legs=geometry.status==="same_room"?[]:geometry.portalSteps;
- const destinations:Array<{roomId:string;endpoint:{position:RoomPoint;z:number}}>= [];
+ const destinations:Array<{roomId:string;endpoint:{position:RoomPoint;z:number};portalStep?:SpatialNavigationGeometryPlan["portalSteps"][number]}>= [];
  if(geometry.status==="same_room"){
   const room=findSpatialRoom(request.origin.position,request.origin.z,rooms);
   if(!room)return fail("origin_outside_rooms",[]);
   destinations.push({roomId:room.id,endpoint:request.destination});
  }else{
   for(const step of legs){
-   destinations.push({roomId:step.fromRoomId,endpoint:{position:pointOf(step.waypoints[0]),z:step.waypoints[0].z}});
+   destinations.push({roomId:step.fromRoomId,endpoint:{position:pointOf(step.waypoints[0]),z:step.waypoints[0].z},portalStep:step});
   }
   const last=legs[legs.length-1];
   if(last)destinations.push({roomId:last.toRoomId,endpoint:request.destination});
