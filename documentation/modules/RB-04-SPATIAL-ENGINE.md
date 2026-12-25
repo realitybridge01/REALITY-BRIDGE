@@ -655,3 +655,21 @@ Después de combinar las cadenas de empuje aceptadas, el resolvedor valida la di
 La comprobación es deliberadamente conservadora: valida las entidades que fueron desplazadas por esta resolución, no repara superposiciones preexistentes entre cuerpos que no participaron. El broad phase sigue limitado a los candidatos consultados y no equivale a una simulación global de toda la instancia.
 
 **Pendiente:** ejecutar build, typecheck y suite automatizada; validar en PostgreSQL que una cadena aceptada actualiza todas las membresías, secuencias, eventos y auditorías dentro de una sola transacción, y que cualquier error revierte el conjunto completo. No se declara validación de runtime en esta etapa.
+
+
+### RB-04.55 — Restricciones de colisión con obstáculos estáticos
+
+Se añade al resolvedor una entrada opcional `StaticCollisionObstacle`:
+
+- Identificador estable, centro 3D, radio horizontal y límites verticales `minZ/maxZ`.
+- Valida dimensiones, coordenadas, identificadores y un máximo de 512 obstáculos por llamada.
+- El avatar se separa del obstáculo sin generar desplazamientos ni tratarlo como una identidad/membresía.
+- Si el movimiento propuesto cruza el obstáculo, la normal conserva el lado de origen para evitar resolver al otro lado por tunneling.
+- Una cadena de empuje se rechaza si el destino de cualquier cuerpo invade un obstáculo estático.
+- La separación vertical permite pasar por encima o por debajo cuando el volumen corporal no intersecta el intervalo del obstáculo.
+
+Se añaden pruebas para penetración del avatar, bloqueo de una cadena, separación vertical y dimensiones inválidas.
+
+**Límite importante de esta entrega:** el resolvedor ya acepta y aplica obstáculos, pero el repositorio todavía no consulta ni persiste una colección de obstáculos del mundo, por lo que esta capacidad no está activa en el flujo de movimiento de producción. Tampoco se implementa todavía geometría de paredes poligonales, puertas dinámicas ni obstáculos móviles. Antes de activarla hay que definir el contrato de almacenamiento/edición, el aislamiento por mundo e instancia y el índice espacial; después se conecta la consulta a `updateSpatialPresence`.
+
+**Pendiente de validación:** build, typecheck, pruebas automatizadas y pruebas PostgreSQL. No se afirma ejecución de pruebas en esta etapa.
