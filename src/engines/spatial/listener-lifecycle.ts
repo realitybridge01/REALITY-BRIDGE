@@ -1,7 +1,8 @@
 export interface SpatialListenerClient {
   query(sql: string): Promise<unknown>;
   on(event: "notification", listener: (message: { channel: string; payload?: string }) => void): this;
-  on(event: "error" | "end", listener: () => void): this;
+  on(event: "error", listener: (error: Error) => void): this;
+  on(event: "end", listener: () => void): this;
   removeAllListeners(event: "notification" | "error" | "end"): this;
   release(destroy?: boolean): void;
 }
@@ -69,7 +70,7 @@ export function createSpatialEventListenerController(dependencies: SpatialListen
       client = nextClient;
       dependencies.onConnected?.();
       let disconnected = false;
-      const disconnect = () => {
+      const disconnect = (_error?: Error) => {
         if (disconnected) return;
         disconnected = true;
         if (client === nextClient) client = null;
