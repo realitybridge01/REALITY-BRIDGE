@@ -708,3 +708,15 @@ The authoritative movement transaction loads nearby active walls with a 257-row 
 This establishes line-segment walls and door-like openings, not a complete room graph or architectural editor. It does not yet model hinged/sliding door animation, access permissions, portal links between separately streamed regions, windows with glass/material behavior, wall-mounted objects, acoustic propagation, or room topology. Opening state is currently persisted as geometry data; a dedicated authorized door-control API and interaction events remain future work.
 
 **Rollout:** apply migrations 034, 035 and 036 before deploying the matching movement code. Existing worlds remain unchanged until wall rows are authored. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed.
+### RB-04.59 — Rooms and spatial topology
+
+Migration `037_spatial_rooms_and_topology.sql` introduces:
+- `rb_spatial_rooms`: instance-scoped convex floor footprints with floor/ceiling elevations. A room is a navigable volume, not a solid collision polygon.
+- `rb_spatial_room_portals`: explicit room-to-room links bound to a wall and opening index. Composite foreign keys enforce that both rooms and the wall belong to the same world runtime instance.
+- `rb_spatial_room_connections`: a database view that exposes only active portal links whose referenced wall opening currently has state `open`.
+
+`src/engines/spatial/rooms.ts` provides bounded room validation, point-to-room lookup, ambiguity rejection for overlapping room volumes, bidirectional graph construction and shortest-path traversal through open portals. The room geometry is intentionally convex and bounded in this first slice.
+
+**Current boundary:** this stage adds persistence and pure topology primitives, not a public room-management API, room editor, automatic room generation, navigation mesh, obstacle-aware pathfinding, or client-side room streaming. Runtime movement still uses the wall collision model; this room graph is not yet used to authorize movement between rooms. A room portal is traversable in the graph only when the referenced wall opening is open. The SQL view and new tables require migration 037 before use.
+
+**Rollout:** migrations 034–037 must be applied in order before deploying the corresponding spatial code. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed.
