@@ -36,6 +36,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> | null; cursor: string; ready: boolean; pending: string[] };
 type WorldDispatcher = { timer: ReturnType<typeof setInterval>; busy: boolean };
 const worldStreams = new Set<WorldStream>();
+const worldStreamsByWorld = new Map<string, Set<WorldStream>>();
 const worldDispatchers = new Map<string, WorldDispatcher>();
 const MAX_PENDING_WORLD_EVENTS = 256;
 const MAX_WORLD_STREAM_BUFFER_BYTES = 1024 * 1024;
@@ -63,7 +64,7 @@ function flushWorldEvents(stream:WorldStream):void {
 async function pollWorldDispatcher(worldId:string):Promise<void>{
  const dispatcher=worldDispatchers.get(worldId);
  if(!dispatcher||dispatcher.busy)return;
- const streams=[...worldStreams].filter(stream=>stream.worldId===worldId&&!stream.response.destroyed&&!stream.response.writableEnded&&stream.ready);
+ const streams=[...(worldStreamsByWorld.get(worldId)??[])].filter(stream=>!stream.response.destroyed&&!stream.response.writableEnded&&stream.ready);
  if(!streams.length){clearInterval(dispatcher.timer);worldDispatchers.delete(worldId);return;}
  dispatcher.busy=true;
  try{
@@ -107,14 +108,27 @@ function ensureWorldDispatcher(worldId:string):void{
  const dispatcher:WorldDispatcher={timer:setInterval(()=>{void pollWorldDispatcher(worldId);},500),busy:false};
  worldDispatchers.set(worldId,dispatcher);
 }
+function registerWorldStream(stream:WorldStream):void{
+ worldStreams.add(stream);
+ let streams=worldStreamsByWorld.get(stream.worldId);
+ if(!streams){streams=new Set<WorldStream>();worldStreamsByWorld.set(stream.worldId,streams);}
+ streams.add(stream);
+}
+function removeWorldStream(stream:WorldStream):void{
+ worldStreams.delete(stream);
+ const streams=worldStreamsByWorld.get(stream.worldId);
+ streams?.delete(stream);
+ if(streams&&!streams.size)worldStreamsByWorld.delete(stream.worldId);
+ stopWorldDispatcherIfIdle(stream.worldId);
+}
 function stopWorldDispatcherIfIdle(worldId:string):void{
- if([...worldStreams].some(stream=>stream.worldId===worldId&&!stream.response.destroyed&&!stream.response.writableEnded))return;
+ if((worldStreamsByWorld.get(worldId)?.size??0)>0)return;
  const dispatcher=worldDispatchers.get(worldId);
  if(dispatcher){clearInterval(dispatcher.timer);worldDispatchers.delete(worldId);}
 }
 async function broadcastBodyState(event:{worldId:string;identityId:string;avatarId:string|null;bodyState:"standing"|"recovering";balance:number;impulse:{x:number;y:number};stateDurationMs:number;pose:import("./engines/spatial/dynamics.js").ArticulatedBodyPose}):Promise<void>{
  if(!event.avatarId)return;
- const streams=[...worldStreams].filter(stream=>stream.worldId===event.worldId&&!stream.response.destroyed);
+ const streams=[...(worldStreamsByWorld.get(event.worldId)??[])].filter(stream=>!stream.response.destroyed);
  const payload={avatarId:event.avatarId,bodyState:event.bodyState,balance:event.balance,impulse:event.impulse,stateDurationMs:event.stateDurationMs,pose:event.pose,occurredAt:new Date().toISOString()};
  await Promise.all(streams.map(async stream=>{
   try{const presence=await getWorldPresence(event.worldId,stream.identityId);if(!presence.some((p:any)=>p.avatar_id===event.avatarId))return;
@@ -123,7 +137,7 @@ async function broadcastBodyState(event:{worldId:string;identityId:string;avatar
  }));
 }
 async function broadcastWorldPresence(worldId: string): Promise<void> {
-  const streams = [...worldStreams].filter((stream) => stream.worldId === worldId && !stream.response.destroyed);
+  const streams = [...(worldStreamsByWorld.get(worldId)??[])].filter((stream) => !stream.response.destroyed);
   await Promise.all(streams.map(async (stream) => {
     try {
       const presence = await getWorldPresence(worldId, stream.identityId);
@@ -149,7 +163,7 @@ async function broadcastWorldContacts(worldId: string, actorIdentityId: string, 
     [worldId, actorIdentityId, ids],
   );
   const recipients = new Set([actorIdentityId, ...result.rows.map(row => row.identity_id)]);
-  const streams = [...worldStreams].filter(stream => stream.worldId===worldId && recipients.has(stream.identityId) && !stream.response.destroyed);
+  const streams = [...(worldStreamsByWorld.get(worldId)??[])].filter(stream => recipients.has(stream.identityId) && !stream.response.destroyed);
   await Promise.all(streams.map(async stream => {
     const isActor = stream.identityId===actorIdentityId;
     const visibleContacts = contacts.filter(contact => isActor || result.rows.some(row => row.identity_id===stream.identityId && row.membership_id===contact.otherMembershipId));
@@ -429,23 +443,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
-        const worldStreamCount=[...worldStreams].filter(stream=>stream.worldId===id&&!stream.response.destroyed&&!stream.response.writableEnded).length;
+        const worldStreamCount=worldStreamsByWorld.get(id)?.size??0;
         if(worldStreamCount>=MAX_WORLD_STREAMS_PER_WORLD)return json(res,429,{error:"world_stream_capacity"});
         const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
         const highWater=String(high.rows[0]?.cursor??"0");
         const cursor=resolveSpatialEventCursor(req.headers["last-event-id"],highWater);
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,cursor,ready:false,pending:[]};
-        worldStreams.add(stream);
-        res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);worldStreams.delete(stream);stopWorldDispatcherIfIdle(id);});
+        registerWorldStream(stream);
+        res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);removeWorldStream(stream);});
         let initial;
         try{initial=await getWorldPresence(id,session.identityId);}catch{
-          worldStreams.delete(stream);
+          removeWorldStream(stream);
           if(!res.headersSent)return json(res,404,{error:"world_not_available"});
           res.end();return;
         }
         res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
         res.write("retry: 3000\n");
-        if(res.destroyed){worldStreams.delete(stream);return;}
+        if(res.destroyed){removeWorldStream(stream);return;}
         res.write("id: "+cursor+"\nevent: presence\ndata: "+JSON.stringify({presence:initial,snapshot:true,cursor})+"\n\n");
         flushWorldEvents(stream);
         stream.heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\n\n");}catch{res.destroy();}}},20000);
