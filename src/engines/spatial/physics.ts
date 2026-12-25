@@ -15,6 +15,8 @@ export interface BodyContact {
   counterpartBalance?: number;
   counterpartStateDurationMs?: number;
   counterpartImpulse?: { x: number; y: number };
+  pose?: import("./dynamics.js").ArticulatedBodyPose;
+  counterpartPose?: import("./dynamics.js").ArticulatedBodyPose;
 }
 export interface BodyDisplacement { otherMembershipId: string; from: BodyPosition; to: BodyPosition; distance: number }
 export interface CollisionResolution {
