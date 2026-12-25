@@ -239,7 +239,7 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rightKneeFlex: 0.72,
     rootDrop: 0.24,
     handSupport: 0.56,
-    handReach: forward * 0.22,
+    handReach: forward * 0.34,
   } : input.state === "staggering" ? {
     torsoPitch: -forward * (0.12 + magnitude * 0.24),
     torsoRoll: side * (0.08 + magnitude * 0.14),
