@@ -103,6 +103,14 @@ export function resolveBodyCollisions(
     }
     if (!changed) break;
   }
+  // Never commit a result that still overlaps a candidate after the bounded solver passes.
+  for (const body of ordered) {
+    if (Math.abs(position.z - body.position.z) >= BODY_HEIGHT_METERS) continue;
+    if (Math.hypot(position.x - body.position.x, position.y - body.position.y)
+      < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS - 1e-6) {
+      throw new Error("collision_resolution_incomplete");
+    }
+  }
   // A moving body transfers a bounded part of its approach into the contacted
   // body. The destination is rejected if it would overlap a third body.
   const displacements: BodyDisplacement[] = [];
