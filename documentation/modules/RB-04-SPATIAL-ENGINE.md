@@ -364,3 +364,8 @@ La validación es fail-closed y usa el error estable `invalid_collision_input`; 
 Se añaden pruebas de regresión para NaN, Infinity, coordenadas fuera de rango, cuerpos cercanos inválidos, IDs duplicados, rechazo de 257 elementos y aceptación del máximo de 256.
 
 **Alcance:** esto endurece el resolvedor horizontal existente. No añade todavía contacto pie-suelo, fricción, gravedad ni dinámica rígida. La validación del límite de 256 también debe mantenerse coherente con el límite de consulta del repositorio que alimenta este resolvedor.
+
+
+#### RB-04.32 — Acotación de candidatos en la consulta PostgreSQL
+
+La consulta que alimenta `resolveBodyCollisions` ya no bloquea ni carga todos los miembros remotos activos de una instancia. Filtra candidatos por la caja horizontal de ±0,775 m alrededor de la posición propuesta y por una diferencia vertical inferior a 1,75 m. Recupera como máximo 257 filas: 256 candidatos admitidos por el resolvedor y una fila centinela adicional que hace que el resolvedor rechace el movimiento si se supera el presupuesto. Esto evita un recorrido y bloqueo de filas sin límite por cada movimiento. La consulta mantiene orden estable por ID y bloquea únicamente las filas candidatas.
