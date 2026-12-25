@@ -93,7 +93,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    const combinedResponse={...response,state,durationMs:state==="fallen"?Math.max(response.durationMs,1800):state==="staggering"?Math.max(response.durationMs,480):response.durationMs};
    contact.balance=state==="fallen"?Math.min(response.balance,0.28):state==="staggering"?Math.min(response.balance,0.72):response.balance;
    contact.bodyState=combinedResponse.state;contact.stateDurationMs=combinedResponse.durationMs;contact.impulse=response.impulse;
-   if(response.state!=="standing"){
+   if(combinedResponse.state!=="standing"){
     const persistBalance = async (membershipId:string,ix:number,iy:number) => db.query(
      "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),updated_at=now()",
      [membershipId,combinedResponse.balance,combinedResponse.state,ix,iy,combinedResponse.durationMs],
