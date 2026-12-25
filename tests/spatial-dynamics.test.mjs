@@ -86,11 +86,13 @@ test("server articulated poses are bounded and distinguish fall from recovery",(
  const impulseWorld={x:16,y:4};
  const fallen=buildArticulatedBodyPose({state:"fallen",balance:0.2,impulseWorld,yawRadians:0});
  const recovering=buildArticulatedBodyPose({state:"recovering",balance:0.45,impulseWorld,yawRadians:0});
+ const staggering=buildArticulatedBodyPose({state:"staggering",balance:0.72,impulseWorld,yawRadians:Math.PI/2});
  const standing=buildArticulatedBodyPose({state:"standing",balance:1,impulseWorld:{x:0,y:0},yawRadians:0});
  assert.ok(fallen.rootDrop>recovering.rootDrop);
+ assert.ok(recovering.rootDrop>staggering.rootDrop);
  assert.ok(recovering.rootDrop>standing.rootDrop);
  assert.ok(fallen.leftKneeFlex>recovering.leftKneeFlex);
- for(const pose of [fallen,recovering,standing])for(const value of Object.values(pose))assert.ok(Number.isFinite(value));
+ for(const pose of [fallen,recovering,staggering,standing])for(const value of Object.values(pose))assert.ok(Number.isFinite(value));
  assert.ok(fallen.rootDrop<=0.7);
  assert.ok(Math.abs(fallen.torsoPitch)<=1.2);
 });
