@@ -87,22 +87,24 @@ function validateCollisionInput(current: BodyPosition, proposed: BodyPosition, n
       || polygon.minZ >= polygon.maxZ || polygon.minZ < -MAX_ABS_WORLD_COORDINATE
       || polygon.maxZ > MAX_ABS_WORLD_COORDINATE) throw new Error("invalid_collision_input");
     polygonIds.add(polygon.id);
+    const vertexCount=polygon.vertices.length-1;
+    if (polygon.vertices[0].x!==polygon.vertices[vertexCount].x
+      || polygon.vertices[0].y!==polygon.vertices[vertexCount].y) throw new Error("invalid_collision_input");
     let sign = 0;
-    for (let i=0;i<polygon.vertices.length;i++) {
-      const point=polygon.vertices[i], next=polygon.vertices[(i+1)%polygon.vertices.length];
+    for (let i=0;i<vertexCount;i++) {
+      const point=polygon.vertices[i], next=polygon.vertices[(i+1)%vertexCount];
+      const previous=polygon.vertices[(i+vertexCount-1)%vertexCount];
       if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)
         || Math.abs(point.x)>MAX_ABS_WORLD_COORDINATE || Math.abs(point.y)>MAX_ABS_WORLD_COORDINATE
         || Math.hypot(next.x-point.x,next.y-point.y)<1e-6) throw new Error("invalid_collision_input");
-      const after=polygon.vertices[(i+2)%polygon.vertices.length];
-      const cross=(next.x-point.x)*(after.y-next.y)-(next.y-point.y)*(after.x-next.x);
+      const cross=(point.x-previous.x)*(next.y-point.y)-(point.y-previous.y)*(next.x-point.x);
       if (Math.abs(cross)>1e-8) {
         const currentSign=Math.sign(cross);
         if (sign!==0 && currentSign!==sign) throw new Error("invalid_collision_input");
         sign=currentSign;
       }
     }
-    if (sign===0 || polygon.vertices[0].x!==polygon.vertices[polygon.vertices.length-1].x
-      || polygon.vertices[0].y!==polygon.vertices[polygon.vertices.length-1].y) throw new Error("invalid_collision_input");
+    if (sign===0) throw new Error("invalid_collision_input");
   }
   const identifiers = new Set<string>();
   for (const body of nearby) {
