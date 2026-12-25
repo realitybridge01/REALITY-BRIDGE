@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {evaluateSupportStability} from "../dist/engines/spatial/dynamics.js";
+import {evaluateSupportStability, evaluateServerBodyStability, supportPolygonForMotion} from "../dist/engines/spatial/dynamics.js";
 
 const feet=[{x:-0.18,y:-0.12},{x:0.18,y:-0.12},{x:0.18,y:0.12},{x:-0.18,y:0.12}];
 const base={supportPolygon:feet,centerOfMass:{x:0,y:0},velocity:{x:0,y:0},impulse:{x:0,y:0},massKg:75,centerOfMassHeightM:0.95};
@@ -38,4 +38,20 @@ test("invalid mass, geometry and non-finite vectors are rejected",()=>{
  assert.throws(()=>evaluateSupportStability({...base,supportPolygon:[{x:0,y:0},{x:0,y:0},{x:0,y:0}]}),/invalid_support_polygon/);
  assert.throws(()=>evaluateSupportStability({...base,impulse:{x:Infinity,y:0}}),/invalid_support_stability_input/);
  assert.throws(()=>evaluateSupportStability({...base,supportPolygon:[{x:-.2,y:-.2},{x:.2,y:-.2},{x:0,y:0},{x:.2,y:.2},{x:-.2,y:.2}]}),/invalid_support_polygon/);
+});
+
+
+test("server derives support geometry from locomotion state",()=>{
+ const standing=supportPolygonForMotion("stationary");
+ const walking=supportPolygonForMotion("walking");
+ const running=supportPolygonForMotion("running");
+ assert.equal(standing.length,4);
+ assert.ok(Math.abs(standing[0].x)>Math.abs(running[0].x));
+ assert.ok(Math.abs(standing[0].y)>Math.abs(running[0].y));
+});
+
+test("server stability evaluator applies its own support polygon",()=>{
+ const result=evaluateServerBodyStability({motionState:"stationary",centerOfMass:{x:0,y:0},velocity:{x:0,y:0},impulse:{x:0,y:0},massKg:75,centerOfMassHeightM:0.95});
+ assert.equal(result.state,"standing");
+ assert.equal(result.insideSupport,true);
 });
