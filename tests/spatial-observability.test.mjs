@@ -5,6 +5,7 @@ import {
   observeSpatialDuration,
   spatialMetricsSnapshot,
   spatialMetricsInstanceId,
+  observeSpatialEventAge,
 } from "../dist/engines/spatial/observability.js";
 
 test("spatial metrics expose bounded aggregate counters and gauges", () => {
@@ -34,4 +35,21 @@ test("metrics contain no world, identity, or coordinate labels", () => {
   assert.equal(snapshot.includes("worldId"), false);
   assert.equal(snapshot.includes("latitude"), false);
   assert.equal(snapshot.includes("longitude"), false);
+});
+
+test("event delivery latency rejects invalid and future timestamps", () => {
+  assert.equal(observeSpatialEventAge("not-a-date", 1000), false);
+  assert.equal(observeSpatialEventAge(new Date(2000), 1000), false);
+  assert.equal(observeSpatialEventAge(new Date(900), 1000), true);
+  const snapshot = spatialMetricsSnapshot({ activeWorlds: 0, activeStreams: 0 });
+  assert.equal(snapshot.durations.event_to_sse_write.count, 1);
+  assert.equal(snapshot.durations.event_to_sse_write.totalMs, 100);
+});
+
+test("notification-to-poll latency is recorded independently", () => {
+  const before = spatialMetricsSnapshot({ activeWorlds: 0, activeStreams: 0 }).durations.notification_to_poll.count;
+  observeSpatialDuration("notification_to_poll", 12);
+  const after = spatialMetricsSnapshot({ activeWorlds: 0, activeStreams: 0 }).durations.notification_to_poll;
+  assert.equal(after.count, before + 1);
+  assert.equal(after.maxMs, 12);
 });
