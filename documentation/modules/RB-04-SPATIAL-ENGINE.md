@@ -380,3 +380,14 @@ Los intervalos superiores a dos segundos requieren resincronización en lugar de
 La verificación se aplica después de la limitación de locomoción por estado corporal y antes de consultar/resolver colisiones. Se agregan pruebas para límites walking/running, exceso horizontal y vertical, vehicle no soportado, intervalos largos y marcas temporales inválidas.
 
 **Calibración pendiente:** las velocidades son valores iniciales de seguridad para el prototipo, no parámetros finales de diseño del juego. Deben calibrarse por mundo, locomoción, perfil de avatar y telemetría antes de abrir movimiento de vehículos o movimiento rápido especializado.
+
+
+### RB-04.34 — Orden de snapshot y eventos SSE
+
+El endpoint de eventos registra la conexión antes de consultar el snapshot inicial de presencia. Mientras se obtiene ese snapshot, los eventos en vivo se almacenan en una cola limitada por conexión; primero se envía el snapshot y después se vacía la cola. Esto cierra la ventana en la que un movimiento podía ocurrir entre la lectura inicial y el alta del stream, perdiéndose para ese cliente.
+
+Los eventos emitidos durante la conexión reciben un `id` SSE secuencial por stream. La cola previa al snapshot admite hasta 256 eventos; si se excede, se cierra la conexión para que el cliente vuelva a conectarse y obtenga un snapshot nuevo, en vez de mantener una cola ilimitada. También se destruye un stream cuyo buffer de salida supera 1 MiB. El heartbeat comienza después del snapshot, evita escribir sobre respuestas cerradas y se limpia al cerrar la conexión.
+
+El cliente compara `movement_sequence` de cada avatar y no reemplaza una posición más reciente con una actualización atrasada que llegue en la cola posterior al snapshot.
+
+**Límite deliberado:** el ID SSE es secuencial dentro de cada conexión, no es todavía un cursor durable de replay. No se acepta ni se promete recuperación histórica con `Last-Event-ID`; tras una reconexión, el cliente obtiene un snapshot actual. La reproducción durable de eventos requerirá un cursor monotónico persistido y una política de retención en `rb_spatial_events`, además de pruebas de concurrencia y reinicio del proceso.
