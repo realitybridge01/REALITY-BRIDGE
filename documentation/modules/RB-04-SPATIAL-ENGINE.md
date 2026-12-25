@@ -460,3 +460,14 @@ El aislamiento de presencia sigue aplicado en la consulta de reconciliación: el
 El listener utiliza una conexión dedicada del pool configurado. Con el tamaño actual del pool (`max: 5`), queda disponible una conexión menos para consultas ordinarias por proceso. La capacidad debe revisarse si aumentan la concurrencia o las necesidades de conexión.
 
 **Estado de verificación:** están añadidas las pruebas PostgreSQL de fan-out y rollback, pero no se han ejecutado contra una base real en esta sesión. La prueba de dos réplicas completas, la pérdida/reconexión de red y la consulta de aislamiento entre instancias siguen pendientes. La migración 031 continúa requiriendo aplicación explícita.
+
+
+### RB-04.40 — Métricas agregadas y diagnóstico espacial
+
+Se incorpora un módulo de métricas por proceso en `src/engines/spatial/observability.ts`. Expone un identificador aleatorio de instancia, contadores de dispatchers, reconciliaciones, snapshots, cursores, streams SSE, desbordamientos y ciclo de vida del listener PostgreSQL. También acumula cantidad, total, máximo y promedio de duración para los ciclos de polling y la obtención de snapshots.
+
+El endpoint `GET /internal/metrics/spatial` requiere un secreto configurado en `SPATIAL_METRICS_TOKEN` y un encabezado `Authorization: Bearer ...`. Si el secreto no está configurado, la ruta responde como inexistente; no publica métricas accidentalmente. La comparación del token usa longitud y comparación de bytes de tiempo constante. La respuesta no incluye IDs de mundos, identidades, coordenadas ni payloads de presencia: solo agregados de proceso y gauges de mundos/streams activos.
+
+La instrumentación no añade Redis, NATS ni dependencias. Las métricas son locales a cada proceso y se reinician con él; no son un almacén histórico ni sustituyen un sistema de telemetría persistente. Se agregan pruebas unitarias de contadores, agregados de duración, gauges y ausencia de etiquetas de identidad/ubicación.
+
+**Estado de verificación:** código y pruebas incorporados en `main`; no se afirma ejecución de build, typecheck ni pruebas en este entorno. Para consultar el endpoint en un despliegue se debe configurar `SPATIAL_METRICS_TOKEN` como secreto de entorno. No se ha probado la ruta contra un servidor activo.
