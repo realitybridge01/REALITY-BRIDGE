@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateSpatialClientAck } from "../dist/engines/spatial/client-ack.js";
+import { isKnownSpatialAckCursor, validateSpatialClientAck } from "../dist/engines/spatial/client-ack.js";
 
 test("accepts valid acknowledgement without losing BIGINT cursor precision", () => {
   assert.deepEqual(validateSpatialClientAck({
@@ -25,4 +25,12 @@ test("rejects malformed cursor and movement sequence", () => {
 
 test("rejects malformed database high-water", () => {
   assert.equal(validateSpatialClientAck({ cursor: "1", appliedMovementSequence: 1 }, "bad"), null);
+});
+
+
+test("accepts only the zero sentinel or an exact durable event cursor", () => {
+  assert.equal(isKnownSpatialAckCursor("0", null), true);
+  assert.equal(isKnownSpatialAckCursor("42", "42"), true);
+  assert.equal(isKnownSpatialAckCursor("41", "42"), false);
+  assert.equal(isKnownSpatialAckCursor("43", null), false);
 });
