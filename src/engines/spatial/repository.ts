@@ -3,7 +3,7 @@ import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
-import {resolveBodyCollisions} from "./physics.js";
+import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS} from "./physics.js";
 import {calculateBodyBalanceResponse,constrainBodyLocomotion,assertRemoteMovementEnvelope} from "./balance.js";
 import {evaluateContactBodyStability,buildArticulatedBodyPose} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
@@ -54,9 +54,9 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string}>(
    `SELECT id,identity_id,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,motion_state FROM rb_world_memberships
     WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND presence_mode='remote' AND id<>$3
-      AND spatial_x BETWEEN $4 - 0.775 AND $4 + 0.775
-      AND spatial_y BETWEEN $5 - 0.775 AND $5 + 0.775
-      AND abs(spatial_z - $6) < 1.75
+      AND spatial_x BETWEEN $4 - ${COLLISION_BROADPHASE_RADIUS_METERS} AND $4 + ${COLLISION_BROADPHASE_RADIUS_METERS}
+      AND spatial_y BETWEEN $5 - ${COLLISION_BROADPHASE_RADIUS_METERS} AND $5 + ${COLLISION_BROADPHASE_RADIUS_METERS}
+      AND abs(spatial_z - $6) < ${COLLISION_BROADPHASE_VERTICAL_METERS}
     ORDER BY id LIMIT 257 FOR UPDATE`,[worldId,m.instance_id,m.id,x,y,z]);
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
