@@ -71,12 +71,32 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    id:obstacle.id,position:{x:Number(obstacle.spatial_x),y:Number(obstacle.spatial_y),z:Number(obstacle.spatial_z)},
    radius:Number(obstacle.radius_m),minZ:Number(obstacle.min_z),maxZ:Number(obstacle.max_z),
   }));
+  const polygonRows=await db.query<{id:string;vertices:unknown;min_z:number;max_z:number}>(
+   `SELECT id,vertices,min_z,max_z FROM rb_spatial_static_polygons
+    WHERE world_id=$1 AND instance_id=$2 AND lifecycle_state='active'
+      AND max_x >= LEAST($3,$4)-0.395 AND min_x <= GREATEST($3,$4)+0.395
+      AND max_y >= LEAST($5,$6)-0.395 AND min_y <= GREATEST($5,$6)+0.395
+      AND min_z < $7 + ${COLLISION_BROADPHASE_VERTICAL_METERS}
+      AND max_z > $7 - ${COLLISION_BROADPHASE_VERTICAL_METERS}
+    ORDER BY id LIMIT 257`,[worldId,m.instance_id,Number(m.spatial_x),x,Number(m.spatial_y),y,z]);
+  if(polygonRows.rows.length>256)throw new Error("spatial_polygon_candidate_limit_exceeded");
+  const polygons=polygonRows.rows.map(polygon=>{
+   if(!Array.isArray(polygon.vertices))throw new Error("spatial_polygon_geometry_invalid");
+   return{id:polygon.id,minZ:Number(polygon.min_z),maxZ:Number(polygon.max_z),
+    vertices:polygon.vertices.map((point:unknown)=>{
+     if(!point||typeof point!=="object"||Array.isArray(point))throw new Error("spatial_polygon_geometry_invalid");
+     const value=point as Record<string,unknown>;
+     if(typeof value.x!=="number"||typeof value.y!=="number")throw new Error("spatial_polygon_geometry_invalid");
+     return{x:value.x,y:value.y};
+    })};
+  });
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
    {x,y,z},
    bodies.rows.map(body=>({id:body.id,position:{x:Number(body.spatial_x),y:Number(body.spatial_y),z:Number(body.spatial_z)}})),
    m.id,
    obstacles,
+   polygons,
   );
   x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;bodyContacts=resolved.contacts;
   for(const displacement of resolved.displacements){
