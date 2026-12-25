@@ -595,3 +595,18 @@ Se añade `isKnownSpatialAckCursor` y una prueba unitaria para el sentinela cero
 **Límites detectados que permanecen:** el ACK confirma que el cliente ejecutó su actualización local y alcanzó el siguiente ciclo de renderizado; no demuestra presentación física de píxeles. Los snapshots representan estado actual, no reproducen animaciones transitorias perdidas. El dispatcher sigue usando un high-water global por mundo y filtra cambios visibles por la misma instancia. Las migraciones 029–033 deben estar aplicadas en PostgreSQL; no se han aplicado ni validado en esta sesión.
 
 **Verificación:** cambios y prueba incorporados en `main`; no se ejecutaron build, typecheck, suite automatizada ni integración PostgreSQL en este entorno.
+
+
+### RB-04.51 — Consistencia transaccional del estado corporal
+
+La auditoría de `updateSpatialPresence` encontró que un contacto podía calcular un resultado `standing` mientras persistía una fila corporal anterior en estado `staggering`. Además, el UPSERT anterior usaba `GREATEST` para `state_until`, lo que impedía limpiar una ventana de recuperación antigua al volver a `standing`.
+
+Se corrige el UPSERT de `rb_spatial_body_states`:
+- Si el resultado autoritativo es `standing`, actualiza el balance y limpia `state_until`.
+- Si existe una caída todavía vigente, conserva `fallen` y su vencimiento.
+- Si el resultado sigue siendo no normal, conserva la política de balance mínimo y el vencimiento calculado.
+- Cuando ya existe una fila corporal, también persiste la transición a `standing`; no se deja un estado anterior activo solo porque el nuevo resultado sea normal.
+
+La actualización de posición del actor, desplazamientos de contrapartes, secuencias, estados corporales, eventos espaciales y auditoría se ejecutan dentro de la misma transacción de `updateSpatialPresence`. La transición de recuperación y su evento `body.state_changed` también comparten una transacción en `advanceBodyRecovery`. Un error antes del commit revierte las escrituras de esa operación.
+
+**Límites:** esta revisión confirma el límite transaccional por inspección estática del repositorio y corrige la transición obsoleta de `staggering` a `standing`. No se ejecutaron pruebas, build, typecheck ni pruebas de concurrencia con PostgreSQL. La atomicidad declarada depende de que las tablas y triggers implicados permanezcan dentro de la misma base PostgreSQL y transacción.
