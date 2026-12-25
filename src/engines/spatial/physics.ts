@@ -54,8 +54,16 @@ function nearestPolygonBoundary(point:{x:number;y:number},vertices:Array<{x:numb
 }
 function segmentsIntersect(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number},d:{x:number;y:number}):boolean{
  const orient=(p:{x:number;y:number},q:{x:number;y:number},r:{x:number;y:number})=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+ const onSegment=(p:{x:number;y:number},q:{x:number;y:number},r:{x:number;y:number})=>
+  q.x>=Math.min(p.x,r.x)-1e-8&&q.x<=Math.max(p.x,r.x)+1e-8
+  &&q.y>=Math.min(p.y,r.y)-1e-8&&q.y<=Math.max(p.y,r.y)+1e-8;
  const o1=orient(a,b,c),o2=orient(a,b,d),o3=orient(c,d,a),o4=orient(c,d,b);
- return ((o1>=0&&o2<=0)||(o1<=0&&o2>=0))&&((o3>=0&&o4<=0)||(o3<=0&&o4>=0));
+ if(((o1>1e-8&&o2< -1e-8)||(o1< -1e-8&&o2>1e-8))
+  &&((o3>1e-8&&o4< -1e-8)||(o3< -1e-8&&o4>1e-8)))return true;
+ return (Math.abs(o1)<=1e-8&&onSegment(a,c,b))
+  ||(Math.abs(o2)<=1e-8&&onSegment(a,d,b))
+  ||(Math.abs(o3)<=1e-8&&onSegment(c,a,d))
+  ||(Math.abs(o4)<=1e-8&&onSegment(c,b,d));
 }
 function segmentCrossesPolygon(a:{x:number;y:number},b:{x:number;y:number},vertices:Array<{x:number;y:number}>):boolean{
  for(let i=0;i<vertices.length-1;i++)if(segmentsIntersect(a,b,vertices[i],vertices[i+1]))return true;
