@@ -3,7 +3,8 @@ import {planSpatialNavigationRoute,type SpatialNavigationRouteRequest,type Spati
 
 export type AuthorizedSpatialNavigationResult=
  | {authorized:true;route:SpatialNavigationRoutePlan}
- | {authorized:false;reason:"active_instance_membership_required"|"world_instance_unavailable"};
+ | {authorized:false;reason:"active_instance_membership_required"|"world_instance_unavailable"}
+ | {authorized:false;reason:"spatial_navigation_geometry_changed";geometryRevision:string};
 
 function validEndpoint(value:unknown):value is {position:{x:number;y:number};z:number}{
  if(!value||typeof value!=="object"||Array.isArray(value))return false;
@@ -17,8 +18,9 @@ function validEndpoint(value:unknown):value is {position:{x:number;y:number};z:n
 export async function getAuthorizedSpatialNavigationRoute(input:{
  worldId:string;instanceId:string;identityId:string;request:SpatialNavigationRouteRequest;
 }):Promise<AuthorizedSpatialNavigationResult>{
- const {worldId,instanceId,identityId,request}=input;
- if(!worldId||!instanceId||!identityId||!request||!validEndpoint(request.origin)||!validEndpoint(request.destination))
+ const {worldId,instanceId,identityId,request,expectedGeometryRevision}=input;
+ if(!worldId||!instanceId||!identityId||!request||!validEndpoint(request.origin)||!validEndpoint(request.destination)
+  ||(expectedGeometryRevision!==undefined&&(typeof expectedGeometryRevision!=="string"||!/^[a-f0-9]{64}$/.test(expectedGeometryRevision))))
   throw new Error("spatial_navigation_request_invalid");
  let geometry:PersistedSpatialNavigationGeometry;
  try{geometry=await loadPersistedSpatialNavigationGeometry(worldId,instanceId,identityId);}
@@ -27,8 +29,10 @@ export async function getAuthorizedSpatialNavigationRoute(input:{
    return{authorized:false,reason:"active_instance_membership_required"};
   throw error;
  }
+ if(expectedGeometryRevision!==undefined&&expectedGeometryRevision!==geometry.geometryRevision)
+  return{authorized:false,reason:"spatial_navigation_geometry_changed",geometryRevision:geometry.geometryRevision};
  const route=planSpatialNavigationRoute(geometry.rooms,geometry.portals,geometry.walls,request,{
   obstaclesByRoom:geometry.obstaclesByRoom,
  });
- return{authorized:true,route};
+ return{authorized:true,route,geometryRevision:geometry.geometryRevision};
 }
