@@ -1,4 +1,4 @@
-import { Pool, type PoolClient } from "pg";
+import { Pool } from "pg";
 import { dispatchSpatialEventNotification } from "../engines/spatial/event-notification.js";
 import { incrementSpatialMetric } from "../engines/spatial/observability.js";
 import { createSpatialEventListenerController } from "../engines/spatial/listener-lifecycle.js";
