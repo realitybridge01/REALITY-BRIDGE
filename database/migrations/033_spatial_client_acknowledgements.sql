@@ -1,9 +1,9 @@
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS rb_spatial_client_acknowledgements (
-  world_id uuid NOT NULL,
-  identity_id uuid NOT NULL,
-  session_id uuid NOT NULL,
+  world_id uuid NOT NULL REFERENCES rb_worlds(id) ON DELETE CASCADE,
+  identity_id uuid NOT NULL REFERENCES rb_identities(id) ON DELETE CASCADE,
+  session_id uuid NOT NULL REFERENCES rb_identity_sessions(id) ON DELETE CASCADE,
   cursor bigint NOT NULL CHECK (cursor >= 0),
   applied_movement_sequence bigint NOT NULL CHECK (applied_movement_sequence >= 0),
   acknowledged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -17,7 +17,7 @@ CREATE INDEX IF NOT EXISTS rb_spatial_client_acknowledgements_recent_idx
 CREATE OR REPLACE FUNCTION rb_purge_spatial_client_acknowledgements(p_retention interval DEFAULT interval '30 days')
 RETURNS bigint
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE deleted_count bigint;
 BEGIN
   IF p_retention < interval '1 day' OR p_retention > interval '90 days' THEN
@@ -28,7 +28,7 @@ BEGIN
   GET DIAGNOSTICS deleted_count = ROW_COUNT;
   RETURN deleted_count;
 END;
-$;
+$$;
 
 COMMENT ON FUNCTION rb_purge_spatial_client_acknowledgements(interval) IS
   'Deletes client acknowledgement rows older than a caller-selected 1-90 day retention window.';
