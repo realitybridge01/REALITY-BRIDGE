@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { parseSpatialEventNotification } from "../engines/spatial/event-notification.js";
+import { incrementSpatialMetric } from "../engines/spatial/observability.js";
 
 const pool = process.env.DATABASE_URL
   ? new Pool({
@@ -43,12 +44,12 @@ export function startSpatialEventListener(handler: SpatialEventHandler, onReady?
       client.release();
       return;
     }
-    spatialListenerClient = client;
+    spatialListenerClient = client;\n    incrementSpatialMetric("listener_connections");
     let disconnected = false;
     const disconnect = () => {
       if (disconnected) return;
       disconnected = true;
-      if (spatialListenerClient === client) spatialListenerClient = null;
+      if (spatialListenerClient === client) spatialListenerClient = null;\n      incrementSpatialMetric("listener_disconnects");
       try { client.release(true); } catch {}
       scheduleReconnect();
     };
