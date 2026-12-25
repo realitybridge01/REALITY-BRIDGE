@@ -16,7 +16,7 @@ import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createW
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
 import { resolveSpatialResumeCursor } from "./engines/spatial/event-cursor.js";
-import { validateSpatialClientAck } from "./engines/spatial/client-ack.js";
+import { isKnownSpatialAckCursor, validateSpatialClientAck } from "./engines/spatial/client-ack.js";
 import { incrementSpatialMetric, observeSpatialDuration, observeSpatialEventAge, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
 import { wakeSpatialWorldDispatchers } from "./engines/spatial/event-notification.js";
@@ -480,7 +480,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const membership=await getDatabasePool().query("SELECT 1 FROM rb_world_memberships WHERE world_id=$1 AND identity_id=$2 AND membership_state='active' LIMIT 1",[id,session.identityId]);
         if(!membership.rowCount){incrementSpatialMetric("client_ack_rejected");return json(res,409,{error:"active_world_membership_required"});}
         const event=acknowledgement.cursor==="0"?{rows:[] as {recorded_at:string|null}[]}:await getDatabasePool().query<{recorded_at:string|null}>("SELECT recorded_at::text AS recorded_at FROM rb_spatial_events WHERE world_id=$1 AND id=$2",[id,acknowledgement.cursor]);
-        if(acknowledgement.cursor!=="0"&&!event.rows.length){incrementSpatialMetric("client_ack_rejected");return json(res,400,{error:"spatial_client_ack_cursor_unknown"});}
+        if(!isKnownSpatialAckCursor(acknowledgement.cursor,event.rows[0]?.recorded_at===undefined?null:acknowledgement.cursor)){incrementSpatialMetric("client_ack_rejected");return json(res,400,{error:"spatial_client_ack_cursor_unknown"});}
         await getDatabasePool().query(
           `INSERT INTO rb_spatial_client_acknowledgements (world_id,identity_id,session_id,cursor,applied_movement_sequence)
            VALUES ($1,$2,$3,$4,$5)
