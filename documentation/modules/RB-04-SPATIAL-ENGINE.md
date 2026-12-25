@@ -579,3 +579,19 @@ Se ajusta el tipo de los listeners `error` y `end` para ser compatible con los e
 **Cobertura añadida:** fallos de conexión simulados y error de suscripción; reconexión controlada; cierre que bloquea nuevos despachos; generación obsoleta; integración PostgreSQL condicionada a `DATABASE_URL`.
 
 **Pendiente:** ejecutar las pruebas, build y typecheck; ejecutar la prueba PostgreSQL con una base real; probar interrupción TCP real y recuperación de PostgreSQL. Los tests simulados no demuestran por sí mismos la recuperación ante caída del servidor.
+
+
+### RB-04.50 — Auditoría de consistencia del flujo durable
+
+La revisión cruzada del flujo PostgreSQL → dispatcher → SSE → cliente → ACK detectó dos imprecisiones y las corrige:
+
+1. **ACK de cursor inexistente:** el endpoint ya no acepta un cursor positivo solo porque sea menor o igual al high-water. Consulta el evento exacto por `(world_id,id)` y acepta únicamente el cursor cero (sentinela de flujo vacío) o un ID durable existente. Esto evita confirmar posiciones intermedias inventadas que no fueron emitidas por el servidor.
+2. **Correspondencia cursor/timestamp:** la consulta de reconciliación ahora obtiene `recorded_at` del mismo registro que aporta el mayor ID, usando orden explícito por ID descendente. Antes, `MAX(id)` y `MAX(recorded_at)` podían proceder de filas distintas, distorsionando la métrica de antigüedad.
+
+Se añade `isKnownSpatialAckCursor` y una prueba unitaria para el sentinela cero, coincidencia exacta, cursor intermedio y cursor ausente.
+
+**Contrato revisado:** los IDs SSE durables son cursores de eventos espaciales de un mundo; los ACK se guardan por mundo, identidad y sesión. Los eventos transitorios `contact` y `body-state` no avanzan el cursor durable. El cursor de reanudación continúa limitado al high-water y se reconcilia mediante una instantánea de presencia.
+
+**Límites detectados que permanecen:** el ACK confirma que el cliente ejecutó su actualización local y alcanzó el siguiente ciclo de renderizado; no demuestra presentación física de píxeles. Los snapshots representan estado actual, no reproducen animaciones transitorias perdidas. El dispatcher sigue usando un high-water global por mundo y filtra cambios visibles por la misma instancia. Las migraciones 029–033 deben estar aplicadas en PostgreSQL; no se han aplicado ni validado en esta sesión.
+
+**Verificación:** cambios y prueba incorporados en `main`; no se ejecutaron build, typecheck, suite automatizada ni integración PostgreSQL en este entorno.
