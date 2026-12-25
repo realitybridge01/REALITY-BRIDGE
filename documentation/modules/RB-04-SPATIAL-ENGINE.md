@@ -353,3 +353,14 @@ En el renderer, un anclaje de pie con peso autoritativo positivo prevalece sobre
 Se amplían las pruebas unitarias de dinámica para cubrir recuperación desde registros históricos que solo contienen anclajes de manos, preservación de esos puntos y generación diferenciada de los dos anclajes de pies.
 
 **Límites y verificación:** el apoyo continúa siendo cinemático; esta entrega no añade colisión pie-suelo, fuerzas de reacción, fricción, centro de presión ni un solver dinámico. Se han actualizado código y pruebas en el repositorio, pero no se afirma ejecución de build, typecheck, pruebas automatizadas, migraciones ni validación visual multiusuario en este entorno.
+
+
+### RB-04.32 — Validación de entradas y límite de carga del resolvedor de colisiones
+
+El resolvedor horizontal de cuerpos ahora valida antes de calcular: posición actual y propuesta, posiciones de todos los cuerpos cercanos, identificador del actor, identificadores de cada cuerpo, duplicados y tamaño máximo de la colección. Se rechazan coordenadas no finitas, valores fuera del límite espacial de ±1.000.000 m, identificadores vacíos o mayores de 128 caracteres, identificadores duplicados y lotes superiores a 256 cuerpos.
+
+La validación es fail-closed y usa el error estable `invalid_collision_input`; no sustituye una entrada inválida por coordenadas cero ni permite que valores no finitos contaminen la resolución. El límite de 256 cuerpos acota el trabajo de las pasadas de separación y la comprobación de desplazamientos.
+
+Se añaden pruebas de regresión para NaN, Infinity, coordenadas fuera de rango, cuerpos cercanos inválidos, IDs duplicados, rechazo de 257 elementos y aceptación del máximo de 256.
+
+**Alcance:** esto endurece el resolvedor horizontal existente. No añade todavía contacto pie-suelo, fricción, gravedad ni dinámica rígida. La validación del límite de 256 también debe mantenerse coherente con el límite de consulta del repositorio que alimenta este resolvedor.
