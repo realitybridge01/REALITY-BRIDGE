@@ -99,7 +99,6 @@ async function pollWorldDispatcher(worldId:string):Promise<void>{
    if(stream.response.writableLength>MAX_WORLD_STREAM_BUFFER_BYTES){stream.response.destroy();continue;}
    if(target?.reconcile){
     incrementSpatialMetric("dispatcher_reconciliations");
-    incrementSpatialMetric("dispatcher_reconciliations");
     let snapshot=snapshots.get(stream.identityId);
     if(!snapshot){snapshot=getWorldPresence(worldId,stream.identityId);snapshots.set(stream.identityId,snapshot);}
     try{
