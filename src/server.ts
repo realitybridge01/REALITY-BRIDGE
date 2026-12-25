@@ -31,7 +31,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
 const MAX_BODY_BYTES = 64 * 1024;
 
-type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval>; ready: boolean; sequence: number; pending: string[] };
+type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> | null; ready: boolean; sequence: number; pending: string[] };
 const worldStreams = new Set<WorldStream>();
 const MAX_PENDING_WORLD_EVENTS = 256;
 const MAX_WORLD_STREAM_BUFFER_BYTES = 1024 * 1024;
@@ -373,20 +373,21 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if(req.method==="GET"&&action==="events"){
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
-        const heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\n\n");}catch{res.destroy();}}},20000);
-        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat,ready:false,sequence:0,pending:[]};
+        const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,ready:false,sequence:0,pending:[]};
         worldStreams.add(stream);
-        res.on("close",()=>{clearInterval(heartbeat);worldStreams.delete(stream);});
+        res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);worldStreams.delete(stream);});
         let initial;
         try{initial=await getWorldPresence(id,session.identityId);}catch{
-          clearInterval(heartbeat);worldStreams.delete(stream);
+          worldStreams.delete(stream);
           if(!res.headersSent)return json(res,404,{error:"world_not_available"});
           res.end();return;
         }
         res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","connection":"keep-alive","x-accel-buffering":"no"});
         res.write("retry: 3000\n");
+        if(res.destroyed){worldStreams.delete(stream);return;}
         res.write(`event: presence\ndata: ${JSON.stringify({presence:initial,snapshot:true})}\n\n`);
         flushWorldEvents(stream);
+        stream.heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded){try{res.write(": keep-alive\n\n");}catch{res.destroy();}}},20000);
         return;
       }
       if(req.method==="POST"&&action==="mobility-signal"){
