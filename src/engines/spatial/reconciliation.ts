@@ -2,7 +2,7 @@ export type SpatialStreamCursor = { identityId: string; cursor: string };
 export type SpatialReconciliationTarget = { identityId: string; previousCursor: string; nextCursor: string; reconcile: boolean };
 
 function parseCursor(value: string): bigint {
-  if (!/^\\d+$/.test(value)) throw new Error("spatial_event_cursor_invalid");
+  if (!/^\d+$/.test(value)) throw new Error("spatial_event_cursor_invalid");
   return BigInt(value);
 }
 
