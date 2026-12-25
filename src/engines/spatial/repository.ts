@@ -3,7 +3,7 @@ import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
-import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS,type StaticCollisionObstacle,type StaticCollisionPolygon} from "./physics.js";
+import {resolveBodyCollisions,COLLISION_BROADPHASE_RADIUS_METERS,COLLISION_BROADPHASE_VERTICAL_METERS,type StaticCollisionObstacle,type StaticCollisionPolygon,type StaticCollisionWall} from "./physics.js";
 import {calculateBodyBalanceResponse,constrainBodyLocomotion,assertRemoteMovementEnvelope} from "./balance.js";
 import {evaluateContactBodyStability,buildArticulatedBodyPose} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
@@ -90,6 +90,26 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
      return{x:value.x,y:value.y};
     })};
   });
+  const wallRows=await db.query<{id:string;start_x:number;start_y:number;end_x:number;end_y:number;thickness_m:number;min_z:number;max_z:number;openings:unknown}>(
+   `SELECT id,start_x,start_y,end_x,end_y,thickness_m,min_z,max_z,openings FROM rb_spatial_walls
+    WHERE world_id=$1 AND instance_id=$2 AND lifecycle_state='active'
+      AND GREATEST(start_x,end_x) >= LEAST($3,$4)-1.5 AND LEAST(start_x,end_x) <= GREATEST($3,$4)+1.5
+      AND GREATEST(start_y,end_y) >= LEAST($5,$6)-1.5 AND LEAST(start_y,end_y) <= GREATEST($5,$6)+1.5
+      AND min_z < $7 + ${COLLISION_BROADPHASE_VERTICAL_METERS}
+      AND max_z > $7 - ${COLLISION_BROADPHASE_VERTICAL_METERS}
+    ORDER BY id LIMIT 257`,[worldId,m.instance_id,Number(m.spatial_x),x,Number(m.spatial_y),y,z]);
+  if(wallRows.rows.length>256)throw new Error("spatial_wall_candidate_limit_exceeded");
+  const walls:StaticCollisionWall[]=wallRows.rows.map(wall=>{
+   if(!Array.isArray(wall.openings))throw new Error("spatial_wall_geometry_invalid");
+   return{id:wall.id,start:{x:Number(wall.start_x),y:Number(wall.start_y)},end:{x:Number(wall.end_x),y:Number(wall.end_y)},
+    thickness:Number(wall.thickness_m),minZ:Number(wall.min_z),maxZ:Number(wall.max_z),
+    openings:wall.openings.map((opening:unknown)=>{
+     if(!opening||typeof opening!=="object"||Array.isArray(opening))throw new Error("spatial_wall_geometry_invalid");
+     const value=opening as Record<string,unknown>;
+     if(typeof value.start!=="number"||typeof value.end!=="number"||(value.state!=="open"&&value.state!=="closed"))throw new Error("spatial_wall_geometry_invalid");
+     return{start:value.start,end:value.end,state:value.state};
+    })};
+  });
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
    {x,y,z},
@@ -97,6 +117,7 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    m.id,
    obstacles,
    polygons,
+   walls,
   );
   x=resolved.position.x;y=resolved.position.y;z=resolved.position.z;bodyContacts=resolved.contacts;
   for(const displacement of resolved.displacements){
