@@ -1,4 +1,4 @@
-import {loadPersistedSpatialNavigationGeometry} from "./navigation-repository.js";
+import {loadPersistedSpatialNavigationGeometry,type PersistedSpatialNavigationGeometry} from "./navigation-repository.js";
 import {planSpatialNavigationRoute,type SpatialNavigationRouteRequest,type SpatialNavigationRoutePlan} from "./navigation-route.js";
 
 export type AuthorizedSpatialNavigationResult=
@@ -18,9 +18,9 @@ export async function getAuthorizedSpatialNavigationRoute(input:{
  worldId:string;instanceId:string;identityId:string;request:SpatialNavigationRouteRequest;
 }):Promise<AuthorizedSpatialNavigationResult>{
  const {worldId,instanceId,identityId,request}=input;
- if(!worldId||!instanceId||!identityId||!validEndpoint(request.origin)||!validEndpoint(request.destination))
+ if(!worldId||!instanceId||!identityId||!request||!validEndpoint(request.origin)||!validEndpoint(request.destination))
   throw new Error("spatial_navigation_request_invalid");
- let geometry;
+ let geometry:PersistedSpatialNavigationGeometry;
  try{geometry=await loadPersistedSpatialNavigationGeometry(worldId,instanceId,identityId);}
  catch(error){
   if(error instanceof Error&&error.message==="spatial_navigation_membership_required")
