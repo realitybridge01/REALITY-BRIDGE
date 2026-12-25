@@ -28,7 +28,7 @@ function properIntersection(a:RoomPoint,b:RoomPoint,c:RoomPoint,d:RoomPoint):boo
  return ((ab1>EPS&&ab2< -EPS)||(ab1< -EPS&&ab2>EPS))&&((cd1>EPS&&cd2< -EPS)||(cd1< -EPS&&cd2>EPS));
 }
 function polygonArea2(vertices:RoomPoint[]):number{
- let sum=0;for(let i=0;i<vertices.length-1;i++){const a=vertices[i],b=vertices[i+1];sum+=a.x*b.y-b.x*a.y;}return sum;
+ let sum=0;for(let i=0;i<vertices.length-1;i++){const a=vertices[i]!,b=vertices[i+1]!;sum+=a.x*b.y-b.x*a.y;}return sum;
 }
 function validateObstacle(obstacle:SpatialNavigationObstaclePolygon):void{
  if(!obstacle||typeof obstacle.id!=="string"||!obstacle.id||obstacle.id.length>128||!Array.isArray(obstacle.vertices)||obstacle.vertices.length<4||obstacle.vertices.length>129
@@ -61,7 +61,7 @@ function inflateConvexRing(ring:RoomPoint[],amount:number):RoomPoint[]{
   if(!intersection)throw new Error("spatial_navigation_obstacle_offset_invalid");
   result.push(intersection);
  }
- result.push(result[0]);return result;
+ result.push(result[0]!);return result;
 }
 function blockedSegment(a:RoomPoint,b:RoomPoint,polygons:RoomPoint[][]):boolean{
  const midpoint={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
@@ -129,5 +129,5 @@ export function planSpatialRoomPath(
  while(cursor!==-1){indices.push(cursor);if(cursor===0)break;cursor=previous[cursor]!;}
  if(indices[indices.length-1]!==0)return{status:"no_path",points:[],distanceM:0,expandedNodes};
  indices.reverse();
- return{status:"route_found",points:indices.map(index=>nodes[index]),distanceM:costs[1]!,expandedNodes};
+ return{status:"route_found",points:indices.map(index=>nodes[index]!),distanceM:costs[1]!,expandedNodes};
 }
