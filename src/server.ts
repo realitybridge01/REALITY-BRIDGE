@@ -55,7 +55,7 @@ async function broadcastWorldPresence(worldId: string): Promise<void> {
   }));
 }
 
-type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number; displacedPosition?: {x:number;y:number;z:number}; displacedMovementSequence?: number; balance?: number; bodyState?: "standing"|"staggering"|"fallen"|"recovering"; stateDurationMs?: number; impulse?: {x:number;y:number}; counterpartBodyState?: "standing"|"staggering"|"fallen"|"recovering"; counterpartBalance?: number; counterpartStateDurationMs?: number; counterpartImpulse?: {x:number;y:number} };
+type WorldBodyContact = { otherMembershipId: string; kind: "shoulder_brush" | "body_collision"; normal: { x: number; y: number }; penetration: number; displacedPosition?: {x:number;y:number;z:number}; displacedMovementSequence?: number; balance?: number; bodyState?: "standing"|"staggering"|"fallen"|"recovering"; stateDurationMs?: number; impulse?: {x:number;y:number}; counterpartBodyState?: "standing"|"staggering"|"fallen"|"recovering"; counterpartBalance?: number; counterpartStateDurationMs?: number; counterpartImpulse?: {x:number;y:number}; pose?: import("./engines/spatial/dynamics.js").ArticulatedBodyPose; counterpartPose?: import("./engines/spatial/dynamics.js").ArticulatedBodyPose };
 async function broadcastWorldContacts(worldId: string, actorIdentityId: string, contacts: WorldBodyContact[]): Promise<void> {
   if (!contacts.length) return;
   const ids = [...new Set(contacts.map(contact => contact.otherMembershipId))];
@@ -80,10 +80,18 @@ async function broadcastWorldContacts(worldId: string, actorIdentityId: string, 
       const payload = { otherAvatarId: isActor ? counterpart.other_avatar_id : counterpart.actor_avatar_id,
         kind: contact.kind, normal: isActor ? contact.normal : {x:-contact.normal.x,y:-contact.normal.y},
         impact: Math.max(0,Math.min(1,contact.penetration/0.38)),
-        ...(contact.bodyState ? {bodyState:isActor?contact.bodyState:(contact.counterpartBodyState??contact.bodyState),
+        ...(contact.bodyState ? {
+          bodyState:isActor?contact.bodyState:(contact.counterpartBodyState??contact.bodyState),
           balance:isActor?contact.balance:(contact.counterpartBalance??contact.balance),
           stateDurationMs:isActor?contact.stateDurationMs:(contact.counterpartStateDurationMs??contact.stateDurationMs),
-          impulse:isActor?contact.impulse:(contact.counterpartImpulse??{x:-(contact.impulse?.x||0),y:-(contact.impulse?.y||0)})} : {}),
+          impulse:isActor?contact.impulse:(contact.counterpartImpulse??{x:-(contact.impulse?.x||0),y:-(contact.impulse?.y||0)}),
+          pose:isActor?contact.pose:(contact.counterpartPose??contact.pose),
+          otherBodyState:isActor?(contact.counterpartBodyState??"standing"):contact.bodyState,
+          otherBalance:isActor?(contact.counterpartBalance??1):(contact.balance??1),
+          otherStateDurationMs:isActor?(contact.counterpartStateDurationMs??0):(contact.stateDurationMs??0),
+          otherImpulse:isActor?(contact.counterpartImpulse??{x:0,y:0}):(contact.impulse??{x:0,y:0}),
+          otherPose:isActor?contact.counterpartPose:contact.pose,
+        } : {}),
         ...(!isActor && contact.displacedPosition && Number.isSafeInteger(contact.displacedMovementSequence)
           ? {selfDisplaced:true,position:contact.displacedPosition,movementSequence:contact.displacedMovementSequence} : {}),
         occurredAt: new Date().toISOString() };
