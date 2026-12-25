@@ -53,7 +53,18 @@ export function evaluateSupportStability(input: SupportStabilityInput): SupportS
   let minimumDistance = Infinity;
   let inside = true;
   let winding = 0;
+  let polygonTurn = 0;
   for (let index = 0; index < supportPolygon.length; index += 1) {
+    const previous = supportPolygon[(index + supportPolygon.length - 1) % supportPolygon.length];
+    const current = supportPolygon[index];
+    const next = supportPolygon[(index + 1) % supportPolygon.length];
+    const turn = (current.x - previous.x) * (next.y - current.y)
+      - (current.y - previous.y) * (next.x - current.x);
+    if (Math.abs(turn) > 1e-9) {
+      const sign = Math.sign(turn);
+      if (polygonTurn === 0) polygonTurn = sign;
+      else if (sign !== polygonTurn) throw new Error("invalid_support_polygon");
+    }
     const a = supportPolygon[index];
     const b = supportPolygon[(index + 1) % supportPolygon.length];
     const edgeX = b.x - a.x;
@@ -70,7 +81,7 @@ export function evaluateSupportStability(input: SupportStabilityInput): SupportS
     const edgeLength = Math.hypot(edgeX, edgeY);
     if (edgeLength > 1e-9) minimumDistance = Math.min(minimumDistance, Math.abs(cross) / edgeLength);
   }
-  if (Math.abs(twiceArea) < 1e-6 || !Number.isFinite(minimumDistance)) throw new Error("invalid_support_polygon");
+  if (Math.abs(twiceArea) < 1e-6 || polygonTurn === 0 || !Number.isFinite(minimumDistance)) throw new Error("invalid_support_polygon");
   const stabilityMarginM = inside ? minimumDistance : -minimumDistance;
   return {
     projectedCenterOfMass,
