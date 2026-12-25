@@ -14,6 +14,7 @@ import { updateAvatarProfile, listAvatarRevisions, approveFaceReconstruction } f
 import { createWorld, getWorld, listDiscoverableWorlds, transitionWorld, createWorldInstance, listWorldInstances, enterWorld, leaveWorld, getWorldPresence } from "./engines/world/repository.js";
 import { validateCreateWorld } from "./engines/world/types.js";
 import { validateSpatialUpdate } from "./engines/spatial/types.js";
+import { resolveSpatialEventCursor } from "./engines/spatial/event-cursor.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
@@ -393,8 +394,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
         const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
         const highWater=String(high.rows[0]?.cursor??"0");
-        const requestedCursor=String(req.headers["last-event-id"]??"");
-        const cursor=/^\d+$/.test(requestedCursor)&&BigInt(requestedCursor)<=BigInt(highWater)?requestedCursor:highWater;
+        const cursor=resolveSpatialEventCursor(req.headers["last-event-id"],highWater);
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,replayTimer:null,replayBusy:false,cursor,ready:false,pending:[]};
         worldStreams.add(stream);
         res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);if(stream.replayTimer)clearInterval(stream.replayTimer);worldStreams.delete(stream);});
