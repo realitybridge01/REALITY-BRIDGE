@@ -2,6 +2,7 @@ import type {QueryResultRow} from "pg";
 import {getDatabasePool} from "../../system/database.js";
 import {appendAuditEventInTransaction} from "../audit/repository.js";
 import type {CreateWorldInput,WorldRecord} from "./types.js";
+import {buildArticulatedBodyPose} from "../spatial/dynamics.js";
 interface Row extends QueryResultRow{id:string;world_key:string;name:string;description:string;world_kind:WorldRecord["worldKind"];lifecycle_state:WorldRecord["lifecycleState"];visibility:string;coordinate_system:string;spatial_config:Record<string,unknown>;simulation_config:Record<string,unknown>;owner_identity_id:string;version:number;created_at:Date;updated_at:Date;published_at:Date|null;}
 const SELECT=`SELECT id,world_key,name,description,world_kind,lifecycle_state,visibility,coordinate_system,spatial_config,simulation_config,owner_identity_id,version,created_at,updated_at,published_at FROM rb_worlds`;
 const map=(r:Row):WorldRecord=>({id:r.id,worldKey:r.world_key,name:r.name,description:r.description,worldKind:r.world_kind,lifecycleState:r.lifecycle_state,visibility:r.visibility,coordinateSystem:r.coordinate_system,spatialConfig:r.spatial_config,simulationConfig:r.simulation_config,ownerIdentityId:r.owner_identity_id,version:r.version,createdAt:r.created_at.toISOString(),updatedAt:r.updated_at.toISOString(),publishedAt:r.published_at?.toISOString()??null});
@@ -102,6 +103,12 @@ export async function getWorldPresence(worldId:string,identityId:string){
  AND m.instance_id IN (SELECT own.instance_id FROM rb_world_memberships own
    WHERE own.world_id=$1 AND own.identity_id=$2 AND own.membership_state='active')
  ORDER BY m.last_seen_at DESC LIMIT 100`,[worldId,identityId]);
- return q.rows;
+ return q.rows.map((row:any)=>{
+  if(row.presence_label!=="virtual")return {...row,body_pose:null};
+  const state=["standing","staggering","fallen","recovering"].includes(row.body_state)?row.body_state:"standing";
+  const impulse={x:Number(row.body_impulse?.x)||0,y:Number(row.body_impulse?.y)||0};
+  const yaw=Math.atan2(2*(Number(row.rotation_w)*Number(row.rotation_z)+Number(row.rotation_x)*Number(row.rotation_y)),1-2*(Number(row.rotation_y)**2+Number(row.rotation_z)**2));
+  return {...row,body_pose:buildArticulatedBodyPose({state,balance:Math.max(0,Math.min(1,Number(row.body_balance)||0)),impulseWorld:impulse,yawRadians:yaw})};
+ });
 }
 
