@@ -121,11 +121,14 @@ export function resolveBodyCollisions(
       const distance = Math.hypot(dx, dy);
       const minimum = BODY_RADIUS_METERS + obstacle.radius;
       if (distance >= minimum + SEPARATION_EPSILON_METERS) continue;
-      const fallbackX = current.x - obstacle.position.x;
-      const fallbackY = current.y - obstacle.position.y;
-      const fallbackLength = Math.hypot(fallbackX, fallbackY);
-      const nx = distance > 1e-6 ? dx / distance : fallbackLength > 1e-6 ? fallbackX / fallbackLength : 1;
-      const ny = distance > 1e-6 ? dy / distance : fallbackLength > 1e-6 ? fallbackY / fallbackLength : 0;
+      // Preserve the side occupied at the start of the movement; otherwise a
+      // large step could resolve on the far side and effectively tunnel through.
+      const startX = current.x - obstacle.position.x;
+      const startY = current.y - obstacle.position.y;
+      const startLength = Math.hypot(startX, startY);
+      const useStartSide = startLength >= minimum + SEPARATION_EPSILON_METERS;
+      const nx = useStartSide ? startX / startLength : distance > 1e-6 ? dx / distance : 1;
+      const ny = useStartSide ? startY / startLength : distance > 1e-6 ? dy / distance : 0;
       position = { ...position, x: obstacle.position.x + nx * (minimum + SEPARATION_EPSILON_METERS),
         y: obstacle.position.y + ny * (minimum + SEPARATION_EPSILON_METERS) };
       changed = true;
