@@ -118,7 +118,8 @@ if (canvas && fallback) {
         const balanceEnvelope=(reaction?.bodyState==="fallen"||reaction?.bodyState==="staggering")&&age<stateDuration?Math.exp(-age/.22)*(1-balanceAge):0;
         const fallAmount=reaction?.bodyState==="fallen"&&age<stateDuration?1-balanceAge:0;
         const serverPose=reaction?.pose&&typeof reaction.pose==="object"?reaction.pose:null;
-        const poseNumber=(name,fallback=0)=>{const value=Number(serverPose?.[name]);return Number.isFinite(value)?value:fallback;};
+        const serverPoseWeight=serverPose?(reaction?.bodyState==="fallen"||reaction?.bodyState==="recovering"?1-balanceAge:reaction?.bodyState==="staggering"?balanceEnvelope:0):0;
+        const poseNumber=(name,fallback=0)=>{const value=Number(serverPose?.[name]);return Number.isFinite(value)?value*serverPoseWeight:fallback;};
         const nx=Number(reaction?.normal?.x)||0,nz=Number(reaction?.normal?.y)||0;
         const ix=Number(reaction?.impulse?.x)||nx,iz=Number(reaction?.impulse?.y)||nz;
         const rx=recoil*nx*.19+balanceEnvelope*ix*.12,rz=recoil*nz*.19+balanceEnvelope*iz*.12;
