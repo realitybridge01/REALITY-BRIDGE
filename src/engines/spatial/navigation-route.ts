@@ -64,9 +64,8 @@ export function planSpatialNavigationRoute(
   segments.push({roomId:leg.roomId,points:path.points,distanceM:path.distanceM,expandedNodes:path.expandedNodes});
   totalDistanceM+=path.distanceM;
   current=leg.endpoint;
-  const portal=legs.find(step=>step.fromRoomId===leg.roomId&&Math.abs(step.waypoints[0].x-leg.endpoint.position.x)<1e-7&&Math.abs(step.waypoints[0].y-leg.endpoint.position.y)<1e-7);
-  if(portal){
-   const exit=portal.waypoints[2];current={position:pointOf(exit),z:exit.z};
+  if(leg.portalStep){
+   const exit=leg.portalStep.waypoints[2];current={position:pointOf(exit),z:exit.z};
   }
  }
  return{status:geometry.status==="same_room"?"same_room":"route_found",roomIds:geometry.roomIds,roomSegments:segments,portalSteps:geometry.portalSteps,totalDistanceM};
