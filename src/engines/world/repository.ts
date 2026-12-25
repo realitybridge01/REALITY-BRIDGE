@@ -92,7 +92,7 @@ export async function getWorldPresence(worldId:string,identityId:string){
  CASE WHEN m.presence_mode='remote' THEN jsonb_build_object(
  'x',round(m.spatial_x::numeric/2)*2,'y',round(m.spatial_y::numeric/2)*2,'z',round(m.spatial_z::numeric/2)*2
  ) ELSE NULL END AS position,
- m.motion_state,m.movement_sequence,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.spatial_updated_at,
+ m.motion_state,m.movement_sequence,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.spatial_x,m.spatial_y,m.spatial_updated_at,
  COALESCE(s.body_state,'standing') AS body_state,COALESCE(s.balance,1) AS body_balance,
  jsonb_build_object('x',COALESCE(s.impulse_x,0),'y',COALESCE(s.impulse_y,0)) AS body_impulse,
  CASE WHEN s.state_until IS NULL THEN 0 ELSE GREATEST(0,(extract(epoch FROM (s.state_until-now()))*1000)::int) END AS body_state_duration_ms
@@ -108,7 +108,7 @@ export async function getWorldPresence(worldId:string,identityId:string){
   const state=["standing","staggering","fallen","recovering"].includes(row.body_state)?row.body_state:"standing";
   const impulse={x:Number(row.body_impulse?.x)||0,y:Number(row.body_impulse?.y)||0};
   const yaw=Math.atan2(2*(Number(row.rotation_w)*Number(row.rotation_z)+Number(row.rotation_x)*Number(row.rotation_y)),1-2*(Number(row.rotation_y)**2+Number(row.rotation_z)**2));
-  return {...row,body_pose:buildArticulatedBodyPose({state,balance:Math.max(0,Math.min(1,Number(row.body_balance)||0)),impulseWorld:impulse,yawRadians:yaw})};
+  return {...row,body_pose:buildArticulatedBodyPose({state,balance:Math.max(0,Math.min(1,Number(row.body_balance)||0)),impulseWorld:impulse,yawRadians:yaw,rootPosition:{x:Number(row.spatial_x),y:Number(row.spatial_y)}})};
  });
 }
 
