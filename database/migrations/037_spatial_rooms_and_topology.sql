@@ -33,4 +33,12 @@ CREATE INDEX IF NOT EXISTS rb_spatial_room_portals_room_a_idx ON rb_spatial_room
 CREATE INDEX IF NOT EXISTS rb_spatial_room_portals_room_b_idx ON rb_spatial_room_portals(instance_id,lifecycle_state,room_b_id);
 COMMENT ON TABLE rb_spatial_rooms IS 'Instance-scoped convex room floor footprints and vertical extents; these are navigable regions, not solid collision volumes.';
 COMMENT ON TABLE rb_spatial_room_portals IS 'Explicit room-to-room graph edges bound to a wall opening index; runtime traversal requires the referenced wall opening to be open.';
+CREATE OR REPLACE VIEW rb_spatial_room_connections AS
+ SELECT p.id AS portal_id,p.world_id,p.instance_id,p.room_a_id,p.room_b_id,p.wall_id,p.opening_index
+ FROM rb_spatial_room_portals p
+ JOIN rb_spatial_walls w ON w.id=p.wall_id AND w.instance_id=p.instance_id AND w.world_id=p.world_id
+ WHERE p.lifecycle_state='active' AND w.lifecycle_state='active'
+  AND jsonb_typeof(w.openings -> p.opening_index::integer)='object'
+  AND w.openings -> p.opening_index::integer ->> 'state'='open';
+COMMENT ON VIEW rb_spatial_room_connections IS 'Active bidirectional room-graph edges; only portals whose referenced wall opening is currently open are exposed.';
 COMMIT;
