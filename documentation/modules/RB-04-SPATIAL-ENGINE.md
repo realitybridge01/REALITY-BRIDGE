@@ -673,3 +673,11 @@ Se añaden pruebas para penetración del avatar, bloqueo de una cadena, separaci
 **Límite importante de esta entrega:** el resolvedor ya acepta y aplica obstáculos, pero el repositorio todavía no consulta ni persiste una colección de obstáculos del mundo, por lo que esta capacidad no está activa en el flujo de movimiento de producción. Tampoco se implementa todavía geometría de paredes poligonales, puertas dinámicas ni obstáculos móviles. Antes de activarla hay que definir el contrato de almacenamiento/edición, el aislamiento por mundo e instancia y el índice espacial; después se conecta la consulta a `updateSpatialPresence`.
 
 **Pendiente de validación:** build, typecheck, pruebas automatizadas y pruebas PostgreSQL. No se afirma ejecución de pruebas en esta etapa.
+
+### RB-04.56 — Persisted, instance-scoped static obstacles
+
+Migration `034_spatial_static_obstacles.sql` adds `rb_spatial_static_obstacles`. Each obstacle belongs to one world runtime instance through a composite foreign key; it cannot be attached to an instance from another world. The initial geometry is a vertical cylinder described by center coordinates, radius, and a vertical interval. Active obstacles are queried inside the movement transaction, using bounded coordinate and height filters, and passed into the authoritative collision resolver. More than 512 candidates fails closed instead of silently truncating geometry.
+
+The integration affects only `remote` virtual movement. Physical LIVE presence is not blocked or redirected by virtual scene geometry. Obstacles are not yet exposed through a management API, editor, or authoring UI; this migration provides persistence and runtime consumption only. Polygonal walls, openings, dynamic doors, movable scene objects, obstacle versioning/cache invalidation, and administrative authorization remain future work.
+
+**Rollout:** migration 034 must be applied before deploying code that reads `rb_spatial_static_obstacles`. Existing worlds remain unchanged because the table starts empty. No migration application, build, TypeScript check, unit test, database integration test, or runtime validation is claimed here.
