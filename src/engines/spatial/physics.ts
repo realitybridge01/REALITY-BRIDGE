@@ -195,5 +195,23 @@ export function resolveBodyCollisions(
       }
     }
   }
+  const movedIds = new Set(displacements.map((item) => item.otherMembershipId));
+  for (const id of movedIds) {
+    const finalPosition = working.get(id)!;
+    if (Math.abs(position.z - finalPosition.z) < BODY_HEIGHT_METERS
+      && Math.hypot(position.x - finalPosition.x, position.y - finalPosition.y)
+        < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS - 1e-6) {
+      throw new Error("collision_resolution_incomplete");
+    }
+    for (const other of ordered) {
+      if (other.id === id || !movedIds.has(other.id)) continue;
+      const otherPosition = working.get(other.id)!;
+      if (Math.abs(finalPosition.z - otherPosition.z) < BODY_HEIGHT_METERS
+        && Math.hypot(finalPosition.x - otherPosition.x, finalPosition.y - otherPosition.y)
+          < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS - 1e-6) {
+        throw new Error("collision_resolution_incomplete");
+      }
+    }
+  }
   return { position, contacts, displacements };
 }
