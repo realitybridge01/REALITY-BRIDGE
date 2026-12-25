@@ -60,6 +60,14 @@ if (canvas && fallback) {
         let bend=unit(projected);if(Math.hypot(...projected)<1e-5){const fallback=Math.abs(axis[1])<.9?[0,1,0]:[0,0,1];bend=unit([fallback[1]*axis[2]-fallback[2]*axis[1],fallback[2]*axis[0]-fallback[0]*axis[2],fallback[0]*axis[1]-fallback[1]*axis[0]]);}
         return add(root,axis.map((v,i)=>v*along+bend[i]*height));
       }
+      function constrainReachableTarget(root,target,upperLength,lowerLength,floorY=.105){
+        const point={x:target.x,y:Math.max(floorY,target.y),z:target.z};
+        let dx=point.x-root.x,dy=point.y-root.y,dz=point.z-root.z,distance=Math.hypot(dx,dy,dz);
+        if(distance<1e-6){dx=0;dy=-1;dz=0;distance=1;}
+        const minimum=Math.abs(upperLength-lowerLength)+.001,maximum=upperLength+lowerLength-.001;
+        const scale=Math.max(minimum,Math.min(maximum,distance))/distance;
+        return {x:root.x+dx*scale,y:Math.max(floorY,root.y+dy*scale),z:root.z+dz*scale};
+      }
       function bone(vp,a,b,width,depth,color){
         const direction=[b.x-a.x,b.y-a.y,b.z-a.z],length=Math.hypot(...direction);
         if(length<.001)return;
@@ -152,8 +160,13 @@ if (canvas && fallback) {
             elbowSupport={x:handAnchor.elbow.x,y:.34,z:handAnchor.elbow.z};
             wristSupport={x:handAnchor.wrist.x,y:.105,z:handAnchor.wrist.z};
           }
-          const elbow={x:elbowFree.x+(elbowSupport.x-elbowFree.x)*handSupport,y:elbowFree.y+(elbowSupport.y-elbowFree.y)*handSupport,z:elbowFree.z+(elbowSupport.z-elbowFree.z)*handSupport};
-          const wrist={x:wristFree.x+(wristSupport.x-wristFree.x)*handSupport,y:wristFree.y+(wristSupport.y-wristFree.y)*handSupport,z:wristFree.z+(wristSupport.z-wristFree.z)*handSupport};
+          let elbow={x:elbowFree.x+(elbowSupport.x-elbowFree.x)*handSupport,y:elbowFree.y+(elbowSupport.y-elbowFree.y)*handSupport,z:elbowFree.z+(elbowSupport.z-elbowFree.z)*handSupport};
+          let wrist={x:wristFree.x+(wristSupport.x-wristFree.x)*handSupport,y:wristFree.y+(wristSupport.y-wristFree.y)*handSupport,z:wristFree.z+(wristSupport.z-wristFree.z)*handSupport};
+          if(handSupport>.001){
+            wrist=constrainReachableTarget(shoulder,wrist,.31,.30,.105);
+            elbow=solveTwoBone(shoulder,wrist,.31,.30,[0,1,side*.4]);
+            elbow.y=Math.max(.13,elbow.y);
+          }
           bone(vp,shoulder,elbow,.145,.17,color);bone(vp,elbow,wrist,.125,.145,color);
           cube(vp,elbow.x,elbow.y,elbow.z,.15,.15,.16,color);
           cube(vp,wrist.x,wrist.y,wrist.z,.17,.075,.20,color);
