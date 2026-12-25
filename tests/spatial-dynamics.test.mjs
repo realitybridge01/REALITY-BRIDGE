@@ -55,3 +55,26 @@ test("server stability evaluator applies its own support polygon",()=>{
  assert.equal(result.state,"standing");
  assert.equal(result.insideSupport,true);
 });
+
+
+import {evaluateContactBodyStability} from "../dist/engines/spatial/dynamics.js";
+
+test("contact stability is evaluated independently in each avatar's local frame",()=>{
+ const actor=evaluateContactBodyStability({
+  velocityWorld:{x:2.5,y:0},impulseWorld:{x:18,y:0},yawRadians:0,
+  motionState:"running",baseState:"standing",baseBalance:1,baseDurationMs:0,
+ });
+ const counterpart=evaluateContactBodyStability({
+  velocityWorld:{x:0,y:0},impulseWorld:{x:-18,y:0},yawRadians:Math.PI/2,
+  motionState:"stationary",baseState:"standing",baseBalance:1,baseDurationMs:0,
+ });
+ assert.notEqual(actor.state,counterpart.state);
+ assert.ok(actor.stabilityMarginM<counterpart.stabilityMarginM);
+});
+
+test("contact stability rejects non-finite orientation and out-of-range balance",()=>{
+ const base={velocityWorld:{x:0,y:0},impulseWorld:{x:0,y:0},yawRadians:0,
+  motionState:"stationary",baseState:"standing",baseBalance:1,baseDurationMs:0};
+ assert.throws(()=>evaluateContactBodyStability({...base,yawRadians:Infinity}),/invalid_contact_body_stability_input/);
+ assert.throws(()=>evaluateContactBodyStability({...base,baseBalance:2}),/invalid_contact_body_stability_input/);
+});
