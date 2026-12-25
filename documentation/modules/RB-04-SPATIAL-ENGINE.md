@@ -418,4 +418,19 @@ El filtro de recuperación exige que el evento pertenezca a una membresía activ
 
 **Estado de despliegue:** las migraciones 029 y 030 existen en `main`, pero no hay confirmación de que se hayan aplicado en PostgreSQL. Sin aplicar ambas migraciones, no debe considerarse habilitada en producción la garantía de cursor durable y commit-order.
 
-**Operación y límites:** el sondeo ocurre cada 500 ms por stream, con un máximo de dos streams por identidad. Es una primera implementación funcional, no una estrategia de fan-out para escala masiva; más adelante convendrá sustituir el sondeo individual por un dispatcher compartido por mundo y una política de retención/reinicio explícita.
+**Estado histórico de RB-04.36:** el sondeo se realizaba cada 500 ms por stream, con un máximo de dos streams por identidad. RB-04.37 reemplaza ese modelo por un dispatcher compartido por mundo.
+
+
+### RB-04.37 — Dispatcher compartido por mundo
+
+Se elimina el intervalo de polling individual de cada conexión SSE. El servidor mantiene un único dispatcher activo por mundo con un intervalo de 500 ms y una marca `busy` que impide ejecuciones solapadas. El dispatcher se crea cuando aparece el primer stream listo y se destruye cuando se cierra el último.
+
+En cada ciclo realiza una lectura del high-water cursor del mundo y, si hay streams atrasados, una consulta agrupada que identifica las identidades con eventos visibles dentro de sus instancias activas. El cursor se calcula por identidad y se compara individualmente contra el cursor de cada stream; esto conserva la corrección cuando una identidad tiene dos conexiones con posiciones de replay diferentes.
+
+Las identidades afectadas comparten una única promesa de lectura de presencia por ciclo. Todas sus conexiones reciben el mismo snapshot reconciliado, mientras que las identidades sin eventos visibles reciben únicamente un evento `cursor`, sin datos de otras instancias. La planificación de reconciliación está aislada en `src/engines/spatial/reconciliation.ts` y dispone de pruebas unitarias para cursores independientes, conexiones duplicadas, límites y precisión de `BIGSERIAL`.
+
+Se establece un máximo de 512 streams SSE simultáneos por mundo, además del límite existente de dos streams por identidad. Si el buffer de salida supera 1 MiB se cierra la conexión para que el cliente se recupere mediante snapshot. El dispatcher destruye conexiones cuyo ciclo de consulta falla, evitando conservar clientes con estado de sincronización desconocido.
+
+**Coste por mundo:** en un ciclo con actividad se ejecutan una consulta de high-water y una consulta agrupada de eventos visibles; las lecturas de snapshot se limitan a identidades afectadas, no al número total de streams. El dispatcher sigue siendo local al proceso Node.js: varias réplicas de servidor todavía ejecutarían un dispatcher por mundo en cada réplica. Un bus compartido entre procesos y pruebas de carga quedan para una etapa posterior.
+
+**Estado de despliegue:** implementación en `main`; pruebas unitarias agregadas, todavía sin ejecución confirmada en CI. Las migraciones 029 y 030 continúan pendientes de verificación en la base de datos.
