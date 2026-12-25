@@ -111,27 +111,89 @@ export function resolveBodyCollisions(
       throw new Error("collision_resolution_incomplete");
     }
   }
-  // A moving body transfers a bounded part of its approach into the contacted
-  // body. The destination is rejected if it would overlap a third body.
+  // Resolve transferred motion as a deterministic, bounded push chain.
   const displacements: BodyDisplacement[] = [];
   const movement = { x: proposed.x - current.x, y: proposed.y - current.y };
+  const working = new Map(ordered.map((body) => [body.id, { ...body.position }]));
+  const initial = new Map(ordered.map((body) => [body.id, { ...body.position }]));
+  const maxPushPerBody = 0.12;
+  const maxChainBodies = 16;
+  const maxChainDepth = 8;
+  const tryPush = (
+    bodyId: string,
+    dx: number,
+    dy: number,
+    depth: number,
+    chain: Set<string>,
+    staged: Map<string, BodyPosition>,
+  ): boolean => {
+    if (depth > maxChainDepth || chain.has(bodyId)) return false;
+    const body = ordered.find((candidate) => candidate.id === bodyId);
+    const from = staged.get(bodyId);
+    if (!body || !from) return false;
+    const nextChain = new Set(chain);
+    nextChain.add(bodyId);
+    const destination = { x: from.x + dx, y: from.y + dy, z: from.z };
+    if (Math.hypot(destination.x - initial.get(bodyId)!.x, destination.y - initial.get(bodyId)!.y) > maxPushPerBody + 1e-6) return false;
+    const blockers = ordered.filter((other) => {
+      if (other.id === bodyId) return false;
+      const otherPosition = staged.get(other.id)!;
+      return Math.abs(destination.z - otherPosition.z) < BODY_HEIGHT_METERS
+        && Math.hypot(destination.x - otherPosition.x, destination.y - otherPosition.y)
+          < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS;
+    }).sort((a, b) => a.id.localeCompare(b.id));
+    if (blockers.length > 0) {
+      if (depth >= maxChainDepth || nextChain.size >= maxChainBodies) return false;
+      const length = Math.hypot(dx, dy);
+      if (length < 1e-8) return false;
+      const nx = dx / length, ny = dy / length;
+      for (const blocker of blockers) {
+        const blockerPosition = staged.get(blocker.id)!;
+        const distance = BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS
+          - Math.hypot(destination.x - blockerPosition.x, destination.y - blockerPosition.y);
+        if (distance <= 0) continue;
+        if (!tryPush(blocker.id, nx * distance, ny * distance, depth + 1, nextChain, staged)) return false;
+      }
+      const remaining = ordered.some((other) => {
+        if (other.id === bodyId) return false;
+        const otherPosition = staged.get(other.id)!;
+        return Math.abs(destination.z - otherPosition.z) < BODY_HEIGHT_METERS
+          && Math.hypot(destination.x - otherPosition.x, destination.y - otherPosition.y)
+            < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS - 1e-6;
+      });
+      if (remaining) return false;
+    }
+    staged.set(bodyId, destination);
+    return true;
+  };
   for (const contact of contacts) {
     const body = ordered.find((candidate) => candidate.id === contact.otherMembershipId);
     if (!body || Math.abs(position.z - body.position.z) >= BODY_HEIGHT_METERS) continue;
     const approach = movement.x * contact.normal.x + movement.y * contact.normal.y;
     if (approach <= 0.02 || contact.penetration <= 0.04) continue;
-    const distance = Math.min(0.12, contact.penetration * 0.25, approach * 0.5);
+    const distance = Math.min(maxPushPerBody, contact.penetration * 0.25, approach * 0.5);
     if (distance < 0.015) continue;
-    const to = {
-      x: body.position.x - contact.normal.x * distance,
-      y: body.position.y - contact.normal.y * distance,
-      z: body.position.z,
-    };
-    const blocked = ordered.some((other) => {
-      if (other.id === body.id || Math.abs(to.z - other.position.z) >= BODY_HEIGHT_METERS) return false;
-      return Math.hypot(to.x - other.position.x, to.y - other.position.y) < BODY_RADIUS_METERS * 2 + SEPARATION_EPSILON_METERS;
-    });
-    if (!blocked) displacements.push({ otherMembershipId: body.id, from: { ...body.position }, to, distance });
+    const staged = new Map([...working].map(([id, value]) => [id, { ...value }]));
+    const before = new Map([...staged].map(([id, value]) => [id, { ...value }]));
+    if (!tryPush(body.id, -contact.normal.x * distance, -contact.normal.y * distance, 0, new Set(), staged)) continue;
+    for (const candidate of ordered) {
+      const from = before.get(candidate.id)!;
+      const to = staged.get(candidate.id)!;
+      const moved = Math.hypot(to.x - from.x, to.y - from.y);
+      if (moved > 1e-6) {
+        working.set(candidate.id, to);
+        const original = initial.get(candidate.id)!;
+        const total = Math.hypot(to.x - original.x, to.y - original.y);
+        if (total > maxPushPerBody + 1e-6) throw new Error("collision_push_limit_exceeded");
+        const existing = displacements.find((item) => item.otherMembershipId === candidate.id);
+        if (existing) {
+          existing.to = { ...to };
+          existing.distance = total;
+        } else {
+          displacements.push({ otherMembershipId: candidate.id, from: { ...original }, to: { ...to }, distance: total });
+        }
+      }
+    }
   }
   return { position, contacts, displacements };
 }
