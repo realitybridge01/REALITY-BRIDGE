@@ -2,7 +2,7 @@ import {loadPersistedSpatialNavigationGeometry,type PersistedSpatialNavigationGe
 import {planSpatialNavigationRoute,type SpatialNavigationRouteRequest,type SpatialNavigationRoutePlan} from "./navigation-route.js";
 
 export type AuthorizedSpatialNavigationResult=
- | {authorized:true;route:SpatialNavigationRoutePlan}
+ | {authorized:true;route:SpatialNavigationRoutePlan;geometryRevision:string}
  | {authorized:false;reason:"active_instance_membership_required"|"world_instance_unavailable"}
  | {authorized:false;reason:"spatial_navigation_geometry_changed";geometryRevision:string};
 
@@ -16,7 +16,7 @@ function validEndpoint(value:unknown):value is {position:{x:number;y:number};z:n
 
 /** Authorizes against the exact active world-instance membership before planning a read-only route. */
 export async function getAuthorizedSpatialNavigationRoute(input:{
- worldId:string;instanceId:string;identityId:string;request:SpatialNavigationRouteRequest;
+ worldId:string;instanceId:string;identityId:string;request:SpatialNavigationRouteRequest;expectedGeometryRevision?:string;
 }):Promise<AuthorizedSpatialNavigationResult>{
  const {worldId,instanceId,identityId,request,expectedGeometryRevision}=input;
  if(!worldId||!instanceId||!identityId||!request||!validEndpoint(request.origin)||!validEndpoint(request.destination)
