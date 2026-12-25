@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { authenticateIdentity, consumeLoginAttempt } from "./engines/identity/authentication.js";
 import { registerHumanIdentity } from "./engines/identity/registration.js";
 import { findActiveSession, revokeSession } from "./engines/identity/session-repository.js";
-import { checkDatabase, closeDatabase, getDatabasePool } from "./system/database.js";
+import { checkDatabase, closeDatabase, getDatabasePool, startSpatialEventListener } from "./system/database.js";
 import { listIdentityAuthenticators, revokeIdentityAuthenticator } from "./engines/identity/authenticator-repository.js";
 import { createRegistrationOptions, verifyRegistration, createPasswordlessAuthenticationOptions, verifyPasswordlessAuthentication } from "./engines/identity/webauthn-service.js";
 import { issueIdentityRecoveryCodes, recoverIdentityWithCode } from "./engines/identity/recovery-repository.js";
@@ -937,6 +937,7 @@ const server = createServer((req, res) => {
 });
 
 let shuttingDown = false;
+const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { void pollWorldDispatcher(worldId); });
 let bodySimulationBusy=false;
 const bodySimulationTimer=setInterval(()=>{
  if(bodySimulationBusy||shuttingDown)return;
@@ -952,6 +953,7 @@ function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(bodySimulationTimer);
+  stopSpatialEventListener();
   server.close(() => {
     void closeDatabase().finally(() => process.exit(0));
   });
