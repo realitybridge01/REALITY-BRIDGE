@@ -434,3 +434,16 @@ Se establece un máximo de 512 streams SSE simultáneos por mundo, además del l
 **Coste por mundo:** en un ciclo con actividad se ejecutan una consulta de high-water y una consulta agrupada de eventos visibles; las lecturas de snapshot se limitan a identidades afectadas, no al número total de streams. El dispatcher sigue siendo local al proceso Node.js: varias réplicas de servidor todavía ejecutarían un dispatcher por mundo en cada réplica. Un bus compartido entre procesos y pruebas de carga quedan para una etapa posterior.
 
 **Estado de despliegue:** implementación en `main`; pruebas unitarias agregadas, todavía sin ejecución confirmada en CI. Las migraciones 029 y 030 continúan pendientes de verificación en la base de datos.
+
+
+### RB-04.38 — Despertar de dispatchers entre réplicas
+
+La sincronización entre procesos utiliza PostgreSQL `LISTEN/NOTIFY`, sin introducir Redis, NATS ni otro servicio obligatorio. La migración `031_spatial_event_commit_notifications.sql` instala un trigger `AFTER INSERT` sobre `rb_spatial_events`. El trigger publica en el canal `rb_spatial_events` únicamente el identificador del mundo y el cursor durable. PostgreSQL entrega la notificación después del commit de la transacción; los payloads de presencia y los datos personales no se transmiten por el canal.
+
+Cada proceso Node.js mantiene una conexión dedicada del pool para ejecutar `LISTEN rb_spatial_events`. Al recibir una notificación válida, despierta el dispatcher local del mundo correspondiente. Si el dispatcher está ocupado, el ciclo periódico de respaldo (500 ms) detecta cualquier cursor pendiente. Cada réplica consulta PostgreSQL y reconcilia exclusivamente los streams que mantiene localmente; no intenta escribir en conexiones pertenecientes a otros procesos.
+
+El listener valida el JSON, UUID y cursor decimal antes de invocar el dispatcher. Si la conexión se pierde, libera el cliente defectuoso y reintenta la suscripción con espera de tres segundos. El cierre ordenado detiene el listener y cancela el reintento. La base de datos continúa siendo la fuente durable: las notificaciones son señales de activación, no un bus de mensajes con garantía de replay.
+
+**Límites:** PostgreSQL puede agrupar notificaciones iguales dentro de una transacción; el dispatcher siempre vuelve a consultar el high-water cursor y no depende de recibir una notificación por evento. Las notificaciones no sustituyen el registro append-only ni el cursor SSE. Cada réplica mantiene su dispatcher y su conjunto de sockets; el canal compartido solo comunica que hay cambios. La migración 031 debe aplicarse en la base de datos antes de esperar activación inmediata entre réplicas.
+
+**Estado de verificación:** migración, listener, integración del servidor y pruebas unitarias del parser están en `main`. La aplicación de la migración, la reconexión real y las pruebas multi-réplica siguen pendientes de ejecución en un entorno PostgreSQL.
