@@ -340,3 +340,16 @@ Se formaliza `footContactWeight` como objetivo cinemático independiente de `lef
 Los anclajes de ambos pies ya forman parte del objeto persistido `support_anchors.feet`: se generan en coordenadas mundiales a partir de la raíz y orientación del avatar, se validan y se reutilizan durante caída/recuperación. El renderer ahora interpola la posición de cada pie hacia su anclaje usando `footContactWeight`, en vez de inferir el contacto a partir de la carga general de la pierna. Esto separa la influencia geométrica del anclaje de la distribución de carga de la extremidad.
 
 **Límites:** 0.22 y 0.88 son pesos heurísticos, no fuerzas ni porcentajes de masa soportada. El pie sigue representado por una geometría simplificada; no se calcula polígono de contacto, fricción, centro de presión, torque de tobillo ni deslizamiento por solver. El renderer todavía mantiene bloqueo local de pies durante locomoción, que no equivale a un anclaje autoritativo del servidor. No se han ejecutado build, typecheck ni pruebas automatizadas en esta etapa.
+
+
+### RB-04.31 — Compatibilidad de anclajes y autoridad de apoyo de pies
+
+Se cierra la compatibilidad entre filas históricas de rb_spatial_body_states y el esquema ampliado de apoyo. Los registros que contienen anclajes de codos y muñecas pero todavía no incluyen feet.left y feet.right conservan sus anclajes originales de manos; el servidor completa el par de pies desde la raíz y orientación espaciales autoritativas disponibles. Los anclajes de pies ya existentes se preservan sin regenerarlos durante la transición de caída a recuperación.
+
+El contrato TypeScript de la pose articulada ahora declara explícitamente el par opcional de anclajes de pies, evitando que el tipo público oculte parte del estado JSON persistido.
+
+En el renderer, un anclaje de pie con peso autoritativo positivo prevalece sobre el bloqueo local de la fase de marcha. Al liberarse el apoyo autoritativo, el cliente puede volver a crear un bloqueo local nuevo desde la posición vigente, sin reutilizar un anclaje de marcha anterior. Esto impide que el estado local sobrescriba la posición de apoyo recibida del servidor.
+
+Se amplían las pruebas unitarias de dinámica para cubrir recuperación desde registros históricos que solo contienen anclajes de manos, preservación de esos puntos y generación diferenciada de los dos anclajes de pies.
+
+**Límites y verificación:** el apoyo continúa siendo cinemático; esta entrega no añade colisión pie-suelo, fuerzas de reacción, fricción, centro de presión ni un solver dinámico. Se han actualizado código y pruebas en el repositorio, pero no se afirma ejecución de build, typecheck, pruebas automatizadas, migraciones ni validación visual multiusuario en este entorno.
