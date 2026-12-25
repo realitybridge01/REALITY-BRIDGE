@@ -214,6 +214,11 @@ export interface ArticulatedBodyPose {
   rootDrop: number;
   handSupport: number;
   handReach: number;
+  leftHandLoad: number;
+  rightHandLoad: number;
+  leftLegLoad: number;
+  rightLegLoad: number;
+  supportShiftX: number;
   handAnchors: {left:{elbow:{x:number;z:number};wrist:{x:number;z:number}};right:{elbow:{x:number;z:number};wrist:{x:number;z:number}}} | null;
 }
 
@@ -251,6 +256,11 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rootDrop: 0.62,
     handSupport: 1,
     handReach: forward * 0.34,
+    leftHandLoad: Math.max(0.25,Math.min(0.85,0.5+side*0.18)),
+    rightHandLoad: Math.max(0.25,Math.min(0.85,0.5-side*0.18)),
+    leftLegLoad: 0.18,
+    rightLegLoad: 0.18,
+    supportShiftX: side*0.045,
   } : input.state === "recovering" ? {
     torsoPitch: -forward * 0.32,
     torsoRoll: side * 0.08,
@@ -264,6 +274,11 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rootDrop: 0.24,
     handSupport: 0.56,
     handReach: forward * 0.34,
+    leftHandLoad: Math.max(0.08,Math.min(0.55,0.28+side*0.12)),
+    rightHandLoad: Math.max(0.08,Math.min(0.55,0.28-side*0.12)),
+    leftLegLoad: 0.72,
+    rightLegLoad: 0.72,
+    supportShiftX: side*0.025,
   } : input.state === "staggering" ? {
     torsoPitch: -forward * (0.12 + magnitude * 0.24),
     torsoRoll: side * (0.08 + magnitude * 0.14),
@@ -277,6 +292,11 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rootDrop: 0.06,
     handSupport: 0,
     handReach: 0,
+    leftHandLoad: 0,
+    rightHandLoad: 0,
+    leftLegLoad: 0,
+    rightLegLoad: 0,
+    supportShiftX: 0,
   } : {
     torsoPitch: 0, torsoRoll: 0, headPitch: 0,
     leftArmRaise: 0, rightArmRaise: 0,
@@ -284,6 +304,11 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     leftKneeFlex: 0, rightKneeFlex: 0, rootDrop: 0,
     handSupport: 0,
     handReach: 0,
+    leftHandLoad: 0,
+    rightHandLoad: 0,
+    leftLegLoad: 1,
+    rightLegLoad: 1,
+    supportShiftX: 0,
   };
   const scale = input.state === "standing" ? 1 : Math.max(0.35, 1 - input.balance * 0.25);
   const generatedHandAnchors=(input.state==="fallen"||input.state==="recovering")&&input.rootPosition&&Number.isFinite(input.rootPosition.x)&&Number.isFinite(input.rootPosition.y)?(()=>{
@@ -305,6 +330,11 @@ export function buildArticulatedBodyPose(input: ArticulatedBodyPoseInput): Artic
     rootDrop: Math.max(0, Math.min(0.7, pose.rootDrop)),
     handSupport: Math.max(0, Math.min(1, pose.handSupport)),
     handReach: Math.max(-0.45, Math.min(0.45, pose.handReach)),
+    leftHandLoad: Math.max(0,Math.min(1,pose.leftHandLoad)),
+    rightHandLoad: Math.max(0,Math.min(1,pose.rightHandLoad)),
+    leftLegLoad: Math.max(0,Math.min(1,pose.leftLegLoad)),
+    rightLegLoad: Math.max(0,Math.min(1,pose.rightLegLoad)),
+    supportShiftX: Math.max(-0.12,Math.min(0.12,pose.supportShiftX)),
     handAnchors: input.state==="fallen"||input.state==="recovering"?(suppliedHandAnchors??generatedHandAnchors):null,
   };
 }
