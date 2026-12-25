@@ -144,8 +144,9 @@ export function resolveBodyCollisions(
   nearby: NearbyBody[],
   selfId: string,
   obstacles: StaticCollisionObstacle[] = [],
+  polygons: StaticCollisionPolygon[] = [],
 ): CollisionResolution {
-  validateCollisionInput(current, proposed, nearby, selfId, obstacles);
+  validateCollisionInput(current, proposed, nearby, selfId, obstacles, polygons);
   let position = { ...proposed };
   const contacts: BodyContact[] = [];
   const ordered = [...nearby].filter((body) => body.id !== selfId).sort((a, b) => a.id.localeCompare(b.id));
