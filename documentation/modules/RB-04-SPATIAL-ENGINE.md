@@ -506,3 +506,14 @@ La migración 033 vincula las filas ACK mediante claves foráneas a mundo, ident
 Se añaden pruebas unitarias de reanudación para cursor atrasado, cursor más nuevo, ACK futuro, cursor ausente, datos malformados y precisión BIGINT.
 
 **Alcance:** la lógica y la migración quedan implementadas en el repositorio. No se ejecutó PostgreSQL real ni una prueba de dos procesos API. La notificación LISTEN/NOTIFY existente permite que cada réplica despierte su dispatcher local; esa propiedad aún requiere validación con las migraciones 031–033 aplicadas.
+
+
+### RB-04.44 — Aislamiento de notificaciones por mundo
+
+Se extrae el despacho de notificaciones PostgreSQL a `dispatchSpatialEventNotification`. El helper valida primero el payload mediante el parser común (UUID de mundo y cursor decimal normalizado con `BigInt`) y solo entonces invoca el callback del dispatcher. Los payloads inválidos no alcanzan ningún dispatcher; los errores del callback no rompen el listener PostgreSQL.
+
+El listener de cada proceso utiliza este mismo helper, por lo que el identificador `worldId` recibido es el único destino entregado al callback. La reconciliación y la emisión siguen siendo locales a los streams del proceso; `LISTEN/NOTIFY` no transporta presencia ni sockets entre réplicas.
+
+Se agregan pruebas unitarias para dos mundos con cursores distintos y para garantizar que un payload inválido no invoque el dispatcher. Se conservan las pruebas de integración PostgreSQL existentes para fan-out entre conexiones y rollback de notificaciones.
+
+**Límite de verificación:** esto valida el enrutamiento de notificaciones a nivel de helper y la lógica del listener por inspección estática. No equivale a levantar dos procesos API, probar pérdida de red/reconexión ni comprobar el trigger real contra una base PostgreSQL. Las pruebas automatizadas no se ejecutaron en esta sesión. Las migraciones 029–033 siguen pendientes de aplicación/verificación en la base de datos.
