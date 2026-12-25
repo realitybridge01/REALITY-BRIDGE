@@ -41,15 +41,15 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
  let bodyContacts:Array<{otherMembershipId:string;kind:"shoulder_brush"|"body_collision";normal:{x:number;y:number};penetration:number;displacedPosition?:{x:number;y:number;z:number};displacedMovementSequence?:number}>=[];
  if(input.mode==="remote"){
   if(!input.position)throw new Error("position_required");
-  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering"}>("SELECT body_state FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[m.id]);
+  const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering";support_anchors:unknown}>("SELECT body_state,support_anchors FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[m.id]);
   const limited=constrainBodyLocomotion(bodyState.rows[0]?.body_state??"standing",{x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},input.position,motionState);
   x=limited.position.x;y=limited.position.y;z=limited.position.z;motionState=limited.motionState;
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
-  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string}>(
-   `SELECT id,identity_id,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,motion_state FROM rb_world_memberships
-    WHERE world_id=$1 AND instance_id=$2 AND membership_state='active' AND presence_mode='remote' AND id<>$3
+  const bodies=await db.query<{id:string;identity_id:string;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;motion_state:string;support_anchors:unknown}>(
+   `SELECT m.id,m.identity_id,m.spatial_x,m.spatial_y,m.spatial_z,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.motion_state,s.support_anchors FROM rb_world_memberships m LEFT JOIN rb_spatial_body_states s ON s.membership_id=m.id
+    WHERE m.world_id=$1 AND m.instance_id=$2 AND m.membership_state='active' AND m.presence_mode='remote' AND m.id<>$3
     ORDER BY id FOR UPDATE`,[worldId,m.instance_id,m.id]);
   const resolved=resolveBodyCollisions(
    {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
@@ -108,17 +108,17 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
    contact.counterpartBalance=targetStability?.balance??1;
    contact.counterpartStateDurationMs=targetStability?.durationMs??0;
    contact.counterpartImpulse=targetStability?{x:-actorBase.impulse.x,y:-actorBase.impulse.y}:undefined;
-   contact.pose=buildArticulatedBodyPose({state:actorStability.state,balance:actorStability.balance,impulseWorld:actorImpulse,yawRadians:actorYaw,rootPosition:{x,y}});
+   contact.pose=buildArticulatedBodyPose({state:actorStability.state,balance:actorStability.balance,impulseWorld:actorImpulse,yawRadians:actorYaw,rootPosition:{x,y},handAnchors:bodyState.rows[0]?.support_anchors});
    contact.counterpartPose=targetStability&&target?buildArticulatedBodyPose({
     state:targetStability.state,balance:targetStability.balance,
-    impulseWorld:{x:-actorImpulse.x,y:-actorImpulse.y},yawRadians:yawOf(target),rootPosition:{x:Number(contact.displacedPosition?.x??target.spatial_x),y:Number(contact.displacedPosition?.y??target.spatial_y)},
+    impulseWorld:{x:-actorImpulse.x,y:-actorImpulse.y},yawRadians:yawOf(target),rootPosition:{x:Number(contact.displacedPosition?.x??target.spatial_x),y:Number(contact.displacedPosition?.y??target.spatial_y)},handAnchors:target.support_anchors,
    }):undefined;
-   const persistBalance=async(membershipId:string,balance:number,state:"standing"|"staggering"|"fallen",ix:number,iy:number,durationMs:number)=>db.query(
-    "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),updated_at=now()",
-    [membershipId,balance,state,ix,iy,durationMs],
+   const persistBalance=async(membershipId:string,balance:number,state:"standing"|"staggering"|"fallen",ix:number,iy:number,durationMs:number,anchors:ReturnType<typeof buildArticulatedBodyPose>["handAnchors"])=>db.query(
+    "INSERT INTO rb_spatial_body_states(membership_id,balance,body_state,impulse_x,impulse_y,state_until,support_anchors,updated_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,$7::jsonb,now()) ON CONFLICT(membership_id) DO UPDATE SET balance=LEAST(rb_spatial_body_states.balance,EXCLUDED.balance),body_state=CASE WHEN rb_spatial_body_states.body_state='fallen' AND rb_spatial_body_states.state_until>now() THEN 'fallen' ELSE EXCLUDED.body_state END,impulse_x=EXCLUDED.impulse_x,impulse_y=EXCLUDED.impulse_y,state_until=GREATEST(COALESCE(rb_spatial_body_states.state_until,now()),COALESCE(EXCLUDED.state_until,now())),support_anchors=EXCLUDED.support_anchors,updated_at=now()",
+    [membershipId,balance,state,ix,iy,durationMs,anchors?JSON.stringify(anchors):null],
    );
-   if(actorStability.state!=="standing")await persistBalance(m.id,actorStability.balance,actorStability.state,actorBase.impulse.x,actorBase.impulse.y,actorStability.durationMs);
-   if(target&&targetStability&&targetStability.state!=="standing")await persistBalance(target.id,targetStability.balance,targetStability.state,-actorBase.impulse.x,-actorBase.impulse.y,targetStability.durationMs);
+   if(actorStability.state!=="standing")await persistBalance(m.id,actorStability.balance,actorStability.state,actorBase.impulse.x,actorBase.impulse.y,actorStability.durationMs,contact.pose?.handAnchors??null);
+   if(target&&targetStability&&targetStability.state!=="standing")await persistBalance(target.id,targetStability.balance,targetStability.state,-actorBase.impulse.x,-actorBase.impulse.y,targetStability.durationMs,contact.counterpartPose?.handAnchors??null);
    await db.query(
     "INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.contact',$4::jsonb)",
     [worldId,m.id,identityId,JSON.stringify({
@@ -187,7 +187,7 @@ export async function advanceBodyRecovery(limit=200):Promise<BodyRecoveryEvent[]
  const db=await getDatabasePool().connect();
  try {
   await db.query("BEGIN");
-  const due=await db.query<{membership_id:string;world_id:string;identity_id:string;avatar_id:string|null;body_state:string;balance:number;impulse_x:number;impulse_y:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;spatial_x:number;spatial_y:number}>(`SELECT s.membership_id,m.world_id,m.identity_id,m.avatar_id,s.body_state,s.balance,s.impulse_x,s.impulse_y,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.spatial_x,m.spatial_y FROM rb_spatial_body_states s JOIN rb_world_memberships m ON m.id=s.membership_id WHERE s.body_state IN ('staggering','fallen','recovering') AND s.state_until IS NOT NULL AND s.state_until<=now() AND m.membership_state='active' AND m.presence_mode='remote' ORDER BY s.state_until,s.membership_id LIMIT $1 FOR UPDATE OF s SKIP LOCKED`,[Math.max(1,Math.min(500,Math.floor(limit)))]);
+  const due=await db.query<{membership_id:string;world_id:string;identity_id:string;avatar_id:string|null;body_state:string;balance:number;impulse_x:number;impulse_y:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;spatial_x:number;spatial_y:number;support_anchors:unknown}>(`SELECT s.membership_id,m.world_id,m.identity_id,m.avatar_id,s.body_state,s.balance,s.impulse_x,s.impulse_y,m.rotation_x,m.rotation_y,m.rotation_z,m.rotation_w,m.spatial_x,m.spatial_y,s.support_anchors FROM rb_spatial_body_states s JOIN rb_world_memberships m ON m.id=s.membership_id WHERE s.body_state IN ('staggering','fallen','recovering') AND s.state_until IS NOT NULL AND s.state_until<=now() AND m.membership_state='active' AND m.presence_mode='remote' ORDER BY s.state_until,s.membership_id LIMIT $1 FOR UPDATE OF s SKIP LOCKED`,[Math.max(1,Math.min(500,Math.floor(limit)))]);
   const events:BodyRecoveryEvent[]=[];
   for(const row of due.rows){
    const recovering=row.body_state!=="recovering",nextState=recovering?"recovering":"standing";
@@ -195,8 +195,8 @@ export async function advanceBodyRecovery(limit=200):Promise<BodyRecoveryEvent[]
    const impulse=recovering?{x:Number(row.impulse_x),y:Number(row.impulse_y)}:{x:0,y:0};
    const duration=recovering?600:0;
    const yaw=Math.atan2(2*(Number(row.rotation_w)*Number(row.rotation_z)+Number(row.rotation_x)*Number(row.rotation_y)),1-2*(Number(row.rotation_y)**2+Number(row.rotation_z)**2));
-   const pose=buildArticulatedBodyPose({state:nextState,balance,impulseWorld:impulse,yawRadians:yaw,rootPosition:{x:Number(row.spatial_x),y:Number(row.spatial_y)}});
-   await db.query("UPDATE rb_spatial_body_states SET body_state=$2,balance=$3,impulse_x=$4,impulse_y=$5,state_until=CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,updated_at=now() WHERE membership_id=$1",[row.membership_id,nextState,balance,impulse.x,impulse.y,duration]);
+   const pose=buildArticulatedBodyPose({state:nextState,balance,impulseWorld:impulse,yawRadians:yaw,rootPosition:{x:Number(row.spatial_x),y:Number(row.spatial_y)},handAnchors:row.support_anchors});
+   await db.query("UPDATE rb_spatial_body_states SET body_state=$2,balance=$3,impulse_x=$4,impulse_y=$5,state_until=CASE WHEN $6::int>0 THEN now()+($6::text||' milliseconds')::interval ELSE NULL END,support_anchors=$7::jsonb,updated_at=now() WHERE membership_id=$1",[row.membership_id,nextState,balance,impulse.x,impulse.y,duration,pose.handAnchors?JSON.stringify(pose.handAnchors):null]);
    await db.query("INSERT INTO rb_spatial_events(world_id,membership_id,identity_id,event_type,payload) VALUES($1,$2,$3,'body.state_changed',$4::jsonb)",[row.world_id,row.membership_id,row.identity_id,JSON.stringify({from:row.body_state,to:nextState,balance,impulse,stateDurationMs:duration,pose,source:"simulation_tick"})]);
    events.push({worldId:row.world_id,identityId:row.identity_id,avatarId:row.avatar_id,membershipId:row.membership_id,bodyState:nextState,balance,impulse,stateDurationMs:duration,pose});
   }
