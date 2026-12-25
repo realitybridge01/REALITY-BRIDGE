@@ -64,6 +64,13 @@ function flushWorldEvents(stream:WorldStream):void {
 async function pollWorldDispatcher(worldId:string):Promise<void>{
  const dispatcher=worldDispatchers.get(worldId);
  if(!dispatcher||dispatcher.busy)return;
+ const registered=worldStreamsByWorld.get(worldId);
+ if(registered){
+  for(const stream of registered){
+   if(stream.response.destroyed||stream.response.writableEnded){registered.delete(stream);worldStreams.delete(stream);}
+  }
+  if(!registered.size)worldStreamsByWorld.delete(worldId);
+ }
  const streams=[...(worldStreamsByWorld.get(worldId)??[])].filter(stream=>!stream.response.destroyed&&!stream.response.writableEnded&&stream.ready);
  if(!streams.length){clearInterval(dispatcher.timer);worldDispatchers.delete(worldId);return;}
  dispatcher.busy=true;
