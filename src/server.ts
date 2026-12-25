@@ -937,7 +937,7 @@ const server = createServer((req, res) => {
 });
 
 let shuttingDown = false;
-const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { void pollWorldDispatcher(worldId); });
+const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { void pollWorldDispatcher(worldId); }, () => { for (const worldId of worldDispatchers.keys()) void pollWorldDispatcher(worldId); });
 let bodySimulationBusy=false;
 const bodySimulationTimer=setInterval(()=>{
  if(bodySimulationBusy||shuttingDown)return;
