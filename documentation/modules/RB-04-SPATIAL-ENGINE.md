@@ -391,3 +391,14 @@ Los eventos emitidos durante la conexión reciben un `id` SSE secuencial por str
 El cliente compara `movement_sequence` de cada avatar y no reemplaza una posición más reciente con una actualización atrasada que llegue en la cola posterior al snapshot.
 
 **Límite deliberado:** el ID SSE es secuencial dentro de cada conexión, no es todavía un cursor durable de replay. No se acepta ni se promete recuperación histórica con `Last-Event-ID`; tras una reconexión, el cliente obtiene un snapshot actual. La reproducción durable de eventos requerirá un cursor monotónico persistido y una política de retención en `rb_spatial_events`, además de pruebas de concurrencia y reinicio del proceso.
+
+
+### RB-04.35 — Integridad del registro durable de eventos
+
+La auditoría del esquema encontró que `rb_spatial_events` ya dispone de una clave primaria `BIGSERIAL` apta para funcionar como cursor durable global. Sin embargo, la restricción `event_type` de la migración 014 solo admitía eventos de control y presencia, mientras que el repositorio espacial también escribe `body.displaced`, `body.contact` y `body.state_changed`. En PostgreSQL esos inserts fallaban por violación de la restricción.
+
+La migración `029_spatial_event_cursor_integrity.sql` amplía la restricción para incluir los tres tipos corporales y crea el índice compuesto `(world_id,id)` para lecturas ordenadas por mundo y cursor. Conserva el carácter append-only del registro y no modifica ni elimina eventos existentes.
+
+El ID es global, no consecutivo por mundo: los huecos entre eventos de un mismo mundo son normales. El replay deberá consultar `WHERE world_id=$1 AND id>$2 ORDER BY id`, nunca asumir que el siguiente ID será exactamente el anterior más uno.
+
+**Estado:** migración creada en el repositorio; no se ha aplicado a la base de datos. El endpoint SSE todavía no consume `Last-Event-ID`; la recuperación durable de extremo a extremo sigue pendiente.
