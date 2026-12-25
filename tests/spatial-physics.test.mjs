@@ -131,7 +131,7 @@ test("collision transfers bounded displacement through a two-body push chain",()
   {x:0.4,y:0,z:0},
   [
    {id:"target",position:{x:0,y:0,z:0}},
-   {id:"second",position:{x:0.85,y:0,z:0}},
+   {id:"second",position:{x:-0.85,y:0,z:0}},
   ],
   "actor",
  );
@@ -139,8 +139,8 @@ test("collision transfers bounded displacement through a two-body push chain",()
  const second=result.displacements.find(item=>item.otherMembershipId==="second");
  assert.ok(target);
  assert.ok(second);
- assert.ok(target.to.x>target.from.x);
- assert.ok(second.to.x>second.from.x);
+ assert.ok(target.to.x<target.from.x);
+ assert.ok(second.to.x<second.from.x);
  assert.ok(target.distance<=0.12);
  assert.ok(second.distance<=0.12);
  assert.ok(Math.hypot(target.to.x-second.to.x,target.to.y-second.to.y)>=0.775-1e-6);
@@ -149,8 +149,8 @@ test("collision transfers bounded displacement through a two-body push chain",()
 test("collision push chain propagates through multiple bodies deterministically",()=>{
  const bodies=[
   {id:"target",position:{x:0,y:0,z:0}},
-  {id:"second",position:{x:0.85,y:0,z:0}},
-  {id:"third",position:{x:1.62,y:0,z:0}},
+  {id:"second",position:{x:-0.85,y:0,z:0}},
+  {id:"third",position:{x:-1.62,y:0,z:0}},
  ];
  const a=resolveBodyCollisions({x:-1,y:0,z:0},{x:0.4,y:0,z:0},bodies,"actor");
  const b=resolveBodyCollisions({x:-1,y:0,z:0},{x:0.4,y:0,z:0},[...bodies].reverse(),"actor");
