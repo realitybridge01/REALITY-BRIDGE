@@ -4,7 +4,7 @@ import {appendAuditEventInTransaction} from "../audit/repository.js";
 import {type PresenceMode,type SpatialUpdateInput} from "./types.js";
 import {projectWgs84ToLocalMeters,pointInLocalPolygon,validateLocalPolygon} from "./geospatial.js";
 import {resolveBodyCollisions} from "./physics.js";
-import {calculateBodyBalanceResponse,constrainBodyLocomotion} from "./balance.js";
+import {calculateBodyBalanceResponse,constrainBodyLocomotion,assertRemoteMovementEnvelope} from "./balance.js";
 import {evaluateContactBodyStability,buildArticulatedBodyPose} from "./dynamics.js";
 interface MembershipRow extends QueryResultRow{id:string;world_id:string;instance_id:string;identity_id:string;avatar_id:string|null;presence_mode:PresenceMode;spatial_x:number;spatial_y:number;spatial_z:number;rotation_x:number;rotation_y:number;rotation_z:number;rotation_w:number;movement_sequence:string|number;motion_state:string;position_accuracy_m:number|null;spatial_updated_at:Date;}
 const fields=`id,world_id,instance_id,identity_id,avatar_id,presence_mode,spatial_x,spatial_y,spatial_z,rotation_x,rotation_y,rotation_z,rotation_w,movement_sequence,motion_state,position_accuracy_m,spatial_updated_at`;
@@ -44,6 +44,10 @@ export async function updateSpatialPresence(worldId:string,identityId:string,ses
   const bodyState=await db.query<{body_state:"standing"|"staggering"|"fallen"|"recovering";support_anchors:unknown;state_until:Date|null}>("SELECT body_state,support_anchors,state_until FROM rb_spatial_body_states WHERE membership_id=$1 FOR UPDATE",[m.id]);
   const limited=constrainBodyLocomotion(bodyState.rows[0]?.body_state??"standing",{x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},input.position,motionState);
   x=limited.position.x;y=limited.position.y;z=limited.position.z;motionState=limited.motionState;
+  assertRemoteMovementEnvelope(
+   {x:Number(m.spatial_x),y:Number(m.spatial_y),z:Number(m.spatial_z)},
+   {x,y,z},motionState,m.spatial_updated_at,
+  );
   if(m.presence_mode==="physical")throw new Error("physical_presence_cannot_be_remote_moved");
   // Serialize collision resolution per world instance. This prevents two
   // simultaneous movement requests from passing through the same body.
