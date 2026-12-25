@@ -58,13 +58,19 @@ function cylinderFootprint(row:CylinderRow):SpatialNavigationObstaclePolygon {
 }
 
 /** Loads one immutable, instance-scoped geometry snapshot for route planning. */
-export async function loadPersistedSpatialNavigationGeometry(worldId:string,instanceId:string):Promise<PersistedSpatialNavigationGeometry>{
- if(typeof worldId!=="string"||!worldId||typeof instanceId!=="string"||!instanceId)throw new Error("spatial_navigation_scope_invalid");
+export async function loadPersistedSpatialNavigationGeometry(worldId:string,instanceId:string,identityId:string):Promise<PersistedSpatialNavigationGeometry>{
+ if(typeof worldId!=="string"||!worldId||typeof instanceId!=="string"||!instanceId||typeof identityId!=="string"||!identityId)throw new Error("spatial_navigation_scope_invalid");
  const client:PoolClient=await getDatabasePool().connect();
  try{
   await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  const instance=await client.query("SELECT id FROM rb_world_instances WHERE id=$1 AND world_id=$2",[instanceId,worldId]);
+  const instance=await client.query("SELECT id FROM rb_world_instances WHERE id=$1 AND world_id=$2 AND lifecycle_state='running'",[instanceId,worldId]);
   if(!instance.rows[0])throw new Error("spatial_navigation_instance_not_found");
+  const membership=await client.query(
+   `SELECT 1 FROM rb_world_memberships m JOIN rb_identities i ON i.id=m.identity_id
+    WHERE m.world_id=$1 AND m.instance_id=$2 AND m.identity_id=$3
+      AND m.membership_state='active' AND i.status='active' LIMIT 1`,
+   [worldId,instanceId,identityId]);
+  if(!membership.rowCount)throw new Error("spatial_navigation_membership_required");
 
   const roomResult=await client.query<RoomRow>(
    "SELECT id,room_key,vertices,floor_z,ceiling_z FROM rb_spatial_rooms WHERE world_id=$1 AND instance_id=$2 AND lifecycle_state='active' ORDER BY id LIMIT 513",
