@@ -246,3 +246,12 @@ Durante `staggering`, el servidor limita cada desplazamiento horizontal a 0.35 m
 
 
 **Corrección RB-04.19.1:** la lectura del estado corporal bloquea la fila sin filtrar por `state_until`. El mero vencimiento temporal no permite locomoción: solo la transición persistida por `advanceBodyRecovery` libera el bloqueo. Así, un retraso del temporizador no abre una ventana para eludir la caída o el levantamiento. La fila se mantiene bloqueada durante la misma transacción que valida y actualiza el movimiento.
+
+
+### RB-04.20 — Evaluador de estabilidad por polígono de soporte
+
+Se añade un evaluador determinista de estabilidad corporal que estima la proyección horizontal del centro de masa después de un impulso. La estimación combina velocidad horizontal, impulso horizontal, masa corporal y altura del centro de masa; después compara la proyección con el polígono de soporte suministrado en coordenadas locales del avatar. El resultado informa la proyección, si permanece dentro del soporte, el margen firmado hasta el borde y una clasificación inicial: `standing`, `staggering` o `fallen`.
+
+El cálculo limita masa, altura, coordenadas y cantidad de vértices; rechaza entradas no finitas y polígonos degenerados. La inversión del orden de los vértices no altera el resultado. El modelo está diseñado para polígonos convexos y para una simulación acotada de estabilidad, no para sustituir un solver de cuerpos rígidos.
+
+**Integración pendiente:** esta primera entrega es una primitiva matemática aislada y todavía no participa en el repositorio espacial, el ciclo RB-04.18 ni el renderer. Antes de conectarla, el servidor debe construir una base de soporte confiable a partir de la postura/locomoción autoritativa; no debe aceptar como verdad física un polígono de pies enviado sin validar por el cliente. También faltan masa/perfil corporal derivados del avatar, articulaciones con límites, fricción, contacto con suelo y pruebas integradas de varios avatares. No se afirma compilación ni ejecución de pruebas en este commit.
