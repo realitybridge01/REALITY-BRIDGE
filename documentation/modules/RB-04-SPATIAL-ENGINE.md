@@ -812,3 +812,12 @@ Se incorpora `POST /v1/worlds/:worldId/navigation/validate`, autenticado por ses
 El cliente debe ejecutar esta prevalidación inmediatamente antes de iniciar un tramo y solicitar una ruta nueva ante un 409. Es una comprobación de preejecución, no una reserva ni un bloqueo de geometría: puede existir una modificación después de la respuesta. Por eso no autoriza por sí sola movimiento ni sustituye las colisiones, límites y permisos que `updateSpatialPresence` aplica dentro de su propia transacción para cada desplazamiento. La ruta continúa siendo un plan de solo lectura.
 
 **Validación:** código y documentación escritos en `main` y recuperados desde GitHub para inspección de contenido. No se ejecutaron compilación, typecheck, pruebas automatizadas, llamadas HTTP ni integración PostgreSQL.
+
+
+### RB-04.68 — Evaluación acotada del progreso de navegación
+
+Se añade `evaluateSpatialNavigationProgress`, un evaluador puro que convierte una ruta estática ya calculada en una secuencia ordenada de puntos de control. La secuencia conserva los puntos de cada tramo interior y añade, en orden, los tres puntos geométricos de cada portal (aproximación, umbral y salida), eliminando duplicados consecutivos. El cliente comunica su posición observada y el índice del siguiente waypoint; el evaluador devuelve `segment_in_progress`, `waypoint_reached`, `route_completed` u `off_route`, junto con distancia al objetivo y desviación transversal.
+
+Los límites son explícitos: máximo 512 waypoints, coordenadas acotadas a ±1,000,000 m, radio de llegada configurable entre >0 y 3 m y corredor de desviación entre el radio de llegada y 10 m. Los valores predeterminados son 0.45 m y 2 m. La evaluación es horizontal (x/y), porque el planificador de tramos interiores actual no conserva altura por waypoint. El índice de progreso lo propone el cliente y debe mantenerse ligado a una ruta y revisión geométrica concretas.
+
+**No ejecuta movimiento ni autoriza presencia:** no hay persistencia del progreso, seguimiento automático, steering, replanteo automático, token de ruta firmado ni integración en el renderer. La posición observada sigue necesitando pasar por las validaciones autoritativas de movimiento; un cliente no puede usar este resultado como permiso para teletransportarse ni para saltarse colisiones. Las pruebas unitarias están añadidas pero no ejecutadas en este entorno.
