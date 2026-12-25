@@ -19,6 +19,7 @@ import { resolveSpatialResumeCursor } from "./engines/spatial/event-cursor.js";
 import { validateSpatialClientAck } from "./engines/spatial/client-ack.js";
 import { incrementSpatialMetric, observeSpatialDuration, observeSpatialEventAge, spatialMetricsSnapshot } from "./engines/spatial/observability.js";
 import { planSpatialReconciliation } from "./engines/spatial/reconciliation.js";
+import { wakeSpatialWorldDispatchers } from "./engines/spatial/event-notification.js";
 import { updateSpatialPresence, getNearbyPresence, claimSpatialControl, advanceBodyRecovery } from "./engines/spatial/repository.js";
 import { createSafetyZone, listSafetyZones } from "./engines/spatial/safety-zones.js";
 import { getMobilitySafetyStatus } from "./engines/spatial/mobility-repository.js";
@@ -979,7 +980,7 @@ const server = createServer((req, res) => {
 });
 
 let shuttingDown = false;
-const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { const receivedAt=Date.now(); void pollWorldDispatcher(worldId,receivedAt); }, () => { for (const worldId of worldDispatchers.keys()) void pollWorldDispatcher(worldId); });
+const stopSpatialEventListener = startSpatialEventListener(({worldId}) => { const receivedAt=Date.now(); void pollWorldDispatcher(worldId,receivedAt); }, () => { wakeSpatialWorldDispatchers(worldDispatchers.keys(), (worldId) => { void pollWorldDispatcher(worldId); }); });
 let bodySimulationBusy=false;
 const bodySimulationTimer=setInterval(()=>{
  if(bodySimulationBusy||shuttingDown)return;
