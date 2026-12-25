@@ -31,7 +31,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3000);
 const MAX_BODY_BYTES = 64 * 1024;
 
-type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> | null; replayTimer: ReturnType<typeof setInterval> | null; replayBusy: boolean; cursor: number; ready: boolean; pending: string[] };
+type WorldStream = { worldId: string; identityId: string; response: ServerResponse; heartbeat: ReturnType<typeof setInterval> | null; replayTimer: ReturnType<typeof setInterval> | null; replayBusy: boolean; cursor: string; ready: boolean; pending: string[] };
 const worldStreams = new Set<WorldStream>();
 const MAX_PENDING_WORLD_EVENTS = 256;
 const MAX_WORLD_STREAM_BUFFER_BYTES = 1024 * 1024;
@@ -60,8 +60,8 @@ async function pollWorldStream(stream:WorldStream):Promise<void>{
  stream.replayBusy=true;
  try{
   const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[stream.worldId]);
-  const highWater=Number(high.rows[0]?.cursor??0);
-  if(!Number.isSafeInteger(highWater)||highWater<=stream.cursor)return;
+  const highWater=String(high.rows[0]?.cursor??"0");
+  if(BigInt(highWater)<=BigInt(stream.cursor))return;
   const relevant=await getDatabasePool().query<{id:string}>("SELECT e.id::text AS id FROM rb_spatial_events e WHERE e.world_id=$1 AND e.id>$2 AND e.id<=$3 AND EXISTS(SELECT 1 FROM rb_world_memberships own JOIN rb_world_memberships subject ON subject.world_id=own.world_id AND subject.instance_id=own.instance_id WHERE own.world_id=e.world_id AND own.identity_id=$4 AND own.membership_state='active' AND subject.id=e.membership_id AND subject.membership_state='active') ORDER BY e.id LIMIT 1",[stream.worldId,stream.cursor,highWater,stream.identityId]);
   stream.cursor=highWater;
   if(stream.response.destroyed||stream.response.writableEnded)return;
@@ -392,9 +392,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const existing=[...worldStreams].filter(stream=>stream.identityId===session.identityId);
         if(existing.length>=2)return json(res,429,{error:"world_stream_limit"});
         const high=await getDatabasePool().query<{cursor:string}>("SELECT COALESCE(MAX(id),0)::text AS cursor FROM rb_spatial_events WHERE world_id=$1",[id]);
-        const highWater=Number(high.rows[0]?.cursor??0);
-        const requestedCursor=Number(req.headers["last-event-id"]??0);
-        const cursor=Number.isSafeInteger(requestedCursor)&&requestedCursor>=0&&requestedCursor<=highWater?requestedCursor:highWater;
+        const highWater=String(high.rows[0]?.cursor??"0");
+        const requestedCursor=String(req.headers["last-event-id"]??"");
+        const cursor=/^\\d+$/.test(requestedCursor)&&BigInt(requestedCursor)<=BigInt(highWater)?requestedCursor:highWater;
         const stream:WorldStream={worldId:id,identityId:session.identityId,response:res,heartbeat:null,replayTimer:null,replayBusy:false,cursor,ready:false,pending:[]};
         worldStreams.add(stream);
         res.on("close",()=>{if(stream.heartbeat)clearInterval(stream.heartbeat);if(stream.replayTimer)clearInterval(stream.replayTimer);worldStreams.delete(stream);});
