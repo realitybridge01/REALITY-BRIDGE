@@ -470,15 +470,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const input=body as Record<string,unknown>;
         if(typeof input.instanceId!=="string"||!/^[0-9a-f-]{36}$/i.test(input.instanceId)
           ||!input.origin||typeof input.origin!=="object"||Array.isArray(input.origin)
-          ||!input.destination||typeof input.destination!=="object"||Array.isArray(input.destination))
+          ||!input.destination||typeof input.destination!=="object"||Array.isArray(input.destination)
+          ||(input.expectedGeometryRevision!==undefined&&(typeof input.expectedGeometryRevision!=="string"||!/^[a-f0-9]{64}$/.test(input.expectedGeometryRevision))))
           return json(res,400,{error:"spatial_navigation_request_invalid"});
         try{
           const result=await getAuthorizedSpatialNavigationRoute({
             worldId:id,instanceId:input.instanceId,identityId:session.identityId,
             request:{origin:input.origin as {position:{x:number;y:number};z:number},destination:input.destination as {position:{x:number;y:number};z:number}},
+            expectedGeometryRevision:input.expectedGeometryRevision as string|undefined,
           });
-          if(!result.authorized)return json(res,409,{error:result.reason});
-          return json(res,200,{route:result.route,readOnly:true});
+          if(!result.authorized){
+            if(result.reason==="spatial_navigation_geometry_changed")return json(res,409,{error:result.reason,geometryRevision:result.geometryRevision});
+            return json(res,409,{error:result.reason});
+          }
+          return json(res,200,{route:result.route,geometryRevision:result.geometryRevision,readOnly:true});
         }catch(error){
           const code=error instanceof Error?error.message:"spatial_navigation_unavailable";
           if(code==="spatial_navigation_instance_not_found")return json(res,404,{error:"world_instance_not_found"});
