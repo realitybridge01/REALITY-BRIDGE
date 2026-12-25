@@ -482,3 +482,16 @@ El dispatcher obtiene la marca de tiempo más reciente de los eventos visibles p
 Se añaden los agregados `event_to_sse_write` y `notification_to_poll` (cantidad, total, máximo y promedio), además de pruebas para timestamps inválidos/futuros y medición independiente de la notificación. Esto permite observar la demora desde el registro del evento hasta su entrega SSE y distinguirla del despertar del dispatcher.
 
 **Límites:** la latencia medida termina en la escritura al socket del servidor, no en la recepción ni renderizado del dispositivo cliente. No es una medición de latencia de red extremo a extremo. La migración 032 debe aplicarse antes de desplegar este código; no se ha aplicado ni verificado en una base real. Tampoco se han ejecutado build, typecheck o pruebas automatizadas en este entorno.
+
+
+### RB-04.42 — Confirmación de aplicación del cliente
+
+Se incorpora `POST /v1/worlds/:id/ack`. El endpoint exige sesión bearer activa, membresía activa en el mundo, cursor decimal válido que no supere el high-water durable y secuencia de movimiento entera segura. Los cursores BIGINT se mantienen como cadenas y se comparan con `BigInt`, sin pérdida de precisión por conversión a Number.
+
+La migración `033_spatial_client_acknowledgements.sql` guarda el último cursor confirmado por mundo, identidad y sesión. Las actualizaciones son monotónicas: un ACK atrasado no puede hacer retroceder el cursor ni la secuencia aplicada. El endpoint responde HTTP 202 después de persistir la confirmación.
+
+El cliente web procesa los eventos durables `presence` y `cursor`, espera un `requestAnimationFrame` después de aplicar el estado y dibujar la escena, y luego envía el ACK. Los eventos transitorios `contact` y `body-state` no avanzan el cursor durable y no generan ACK independientes. El servidor mide además `event_to_client_ack`, usando el timestamp de inserción del último evento incluido en el cursor y el momento de recepción del ACK.
+
+Se corrigen dos expresiones de ruta internas que no incluían `events` ni `telemetry-ping` en el segundo matcher; ambas rutas quedaban bloqueadas antes de alcanzar sus manejadores aunque la validación exterior las admitía. El matcher interno ahora contempla también `ack`.
+
+**Límites:** `requestAnimationFrame` confirma que el navegador llegó al siguiente ciclo de renderizado tras actualizar el estado; no demuestra que cada píxel haya sido presentado físicamente por el panel. La latencia incluye el viaje del ACK HTTP de regreso al servidor y no es una medida de percepción humana. Los ACK se retienen por sesión; se debe definir y ejecutar una política operativa de purga de filas antiguas. La migración 033 no está aplicada y no se han ejecutado build, typecheck, pruebas ni validación multi-réplica en este entorno.
