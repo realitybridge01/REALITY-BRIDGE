@@ -741,3 +741,15 @@ The planner checks that the referenced wall and opening exist, that the wall ope
 **Boundary:** these are portal waypoints, not a complete path through a room. This slice does not run A*, navmesh search, obstacle avoidance between the avatar and approach point, dynamic steering, collision simulation, door interaction/authorization, or movement execution. The caller must fetch current active wall geometry and replan when a portal changes. No database query, API endpoint, migration or client integration is added.
 
 **Validation status:** implementation and focused tests are committed to `main` and fetched back for content verification. Build, typecheck, automated tests and runtime/database validation have not been executed in this session.
+
+
+
+### RB-04.62 — Bounded intra-room obstacle pathfinding
+
+Adds `src/engines/spatial/navigation-path.ts` with `planSpatialRoomPath`. It computes a shortest polyline inside one convex room using a bounded visibility graph and deterministic Dijkstra search. Convex polygon obstacle footprints are inflated by the avatar radius plus clearance before candidate paths are evaluated; the planner rejects blocked endpoints and segments that cross inflated footprints.
+
+Limits are explicit: at most 32 obstacle polygons, 128 total obstacle vertices and 130 graph nodes. Obstacles are filtered by the vertical span of the requested movement. The default horizontal body radius is 0.38 m and clearance is 0.10 m. The result reports route status, ordered XY points, path length and expanded-node count.
+
+**Boundary:** this is a pure, single-room path primitive. It does not yet combine room-local paths across RB-04.61 portal waypoints, consume persisted obstacle rows from the repository, route around cylindrical obstacles or wall segments, build a navmesh, steer an avatar, or execute movement. The caller must supply current room and obstacle geometry. It is not a replacement for authoritative collision checks during movement.
+
+**Validation status:** implementation and focused test cases are committed to `main` and fetched back for source verification. Build, TypeScript check, automated tests, database integration and runtime validation have not been executed in this environment.
