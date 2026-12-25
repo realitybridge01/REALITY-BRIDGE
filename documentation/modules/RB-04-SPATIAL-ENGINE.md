@@ -386,11 +386,11 @@ La verificación se aplica después de la limitación de locomoción por estado 
 
 El endpoint de eventos registra la conexión antes de consultar el snapshot inicial de presencia. Mientras se obtiene ese snapshot, los eventos en vivo se almacenan en una cola limitada por conexión; primero se envía el snapshot y después se vacía la cola. Esto cierra la ventana en la que un movimiento podía ocurrir entre la lectura inicial y el alta del stream, perdiéndose para ese cliente.
 
-Los eventos emitidos durante la conexión reciben un `id` SSE secuencial por stream. La cola previa al snapshot admite hasta 256 eventos; si se excede, se cierra la conexión para que el cliente vuelva a conectarse y obtenga un snapshot nuevo, en vez de mantener una cola ilimitada. También se destruye un stream cuyo buffer de salida supera 1 MiB. El heartbeat comienza después del snapshot, evita escribir sobre respuestas cerradas y se limpia al cerrar la conexión.
+En la implementación inicial de RB-04.34, los eventos en vivo recibían un `id` secuencial por stream. RB-04.36 sustituyó ese identificador efímero por el cursor durable de `rb_spatial_events`; la cola previa al snapshot continúa limitada a 256 eventos y el buffer de salida a 1 MiB. También se destruye un stream cuyo buffer de salida supera 1 MiB. El heartbeat comienza después del snapshot, evita escribir sobre respuestas cerradas y se limpia al cerrar la conexión.
 
 El cliente compara `movement_sequence` de cada avatar y no reemplaza una posición más reciente con una actualización atrasada que llegue en la cola posterior al snapshot.
 
-**Límite deliberado:** el ID SSE es secuencial dentro de cada conexión, no es todavía un cursor durable de replay. No se acepta ni se promete recuperación histórica con `Last-Event-ID`; tras una reconexión, el cliente obtiene un snapshot actual. La reproducción durable de eventos requerirá un cursor monotónico persistido y una política de retención en `rb_spatial_events`, además de pruebas de concurrencia y reinicio del proceso.
+**Estado histórico superado:** al cerrar RB-04.34 todavía no existía replay durable. Esa limitación se abordó en RB-04.36 mediante `Last-Event-ID` y reconciliación de snapshots; no se debe tomar este párrafo como descripción del código actual.
 
 
 ### RB-04.35 — Integridad del registro durable de eventos
@@ -401,7 +401,7 @@ La migración `029_spatial_event_cursor_integrity.sql` amplía la restricción p
 
 El ID es global, no consecutivo por mundo: los huecos entre eventos de un mismo mundo son normales. El replay deberá consultar `WHERE world_id=$1 AND id>$2 ORDER BY id`, nunca asumir que el siguiente ID será exactamente el anterior más uno.
 
-**Estado:** migración creada en el repositorio; no se ha aplicado a la base de datos. El endpoint SSE todavía no consume `Last-Event-ID`; la recuperación durable de extremo a extremo sigue pendiente.
+**Estado al cierre de RB-04.35:** la migración 029 estaba creada, pero no se había aplicado. El consumo de `Last-Event-ID` fue incorporado posteriormente en RB-04.36. La aplicación de las migraciones 029 y 030 sigue sin verificarse.
 
 
 ### RB-04.36 — Reconciliación SSE con cursor durable
@@ -415,5 +415,7 @@ El filtro de recuperación exige que el evento pertenezca a una membresía activ
 **Semántica deliberada:** esta versión ofrece recuperación de estado mediante snapshots reconciliados, no reproducción exacta de cada evento de contacto o animación. Los eventos transitorios ocurridos durante una desconexión no se recrean; el estado espacial y corporal persistente se vuelve a consultar. El log es append-only y todavía no tiene política de retención, por lo que el cursor sigue siendo válido mientras se conserve la tabla.
 
 **Orden del cursor:** la garantía de orden es por mundo. El trigger usa la misma clave de advisory lock que la serialización del movimiento remoto; el ID efectivo se obtiene después de adquirir el lock y el lock se conserva hasta el commit. Los IDs de mundos diferentes pueden intercalarse, lo cual es válido porque las consultas siempre filtran por `world_id`.
+
+**Estado de despliegue:** las migraciones 029 y 030 existen en `main`, pero no hay confirmación de que se hayan aplicado en PostgreSQL. Sin aplicar ambas migraciones, no debe considerarse habilitada en producción la garantía de cursor durable y commit-order.
 
 **Operación y límites:** el sondeo ocurre cada 500 ms por stream, con un máximo de dos streams por identidad. Es una primera implementación funcional, no una estrategia de fan-out para escala masiva; más adelante convendrá sustituir el sondeo individual por un dispatcher compartido por mundo y una política de retención/reinicio explícita.
