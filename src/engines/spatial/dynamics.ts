@@ -55,9 +55,9 @@ export function evaluateSupportStability(input: SupportStabilityInput): SupportS
   let winding = 0;
   let polygonTurn = 0;
   for (let index = 0; index < supportPolygon.length; index += 1) {
-    const previous = supportPolygon[(index + supportPolygon.length - 1) % supportPolygon.length];
-    const current = supportPolygon[index];
-    const next = supportPolygon[(index + 1) % supportPolygon.length];
+    const previous = supportPolygon[(index + supportPolygon.length - 1) % supportPolygon.length]!;
+    const current = supportPolygon[index]!;
+    const next = supportPolygon[(index + 1) % supportPolygon.length]!;
     const turn = (current.x - previous.x) * (next.y - current.y)
       - (current.y - previous.y) * (next.x - current.x);
     if (Math.abs(turn) > 1e-9) {
