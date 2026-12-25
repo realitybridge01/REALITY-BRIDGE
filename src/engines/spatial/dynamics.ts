@@ -90,3 +90,26 @@ export function evaluateSupportStability(input: SupportStabilityInput): SupportS
     state: !inside ? "fallen" : stabilityMarginM < 0.06 ? "staggering" : "standing",
   };
 }
+
+
+export type SupportMotionState = "stationary" | "walking" | "running" | "unknown";
+
+/** Server-owned conservative foot-support estimates in avatar-local meters. */
+export function supportPolygonForMotion(motionState: SupportMotionState): Vector2[] {
+  if (motionState === "running") return [
+    { x: -0.13, y: -0.10 }, { x: 0.13, y: -0.10 },
+    { x: 0.13, y: 0.10 }, { x: -0.13, y: 0.10 },
+  ];
+  if (motionState === "walking") return [
+    { x: -0.15, y: -0.12 }, { x: 0.15, y: -0.12 },
+    { x: 0.15, y: 0.12 }, { x: -0.15, y: 0.12 },
+  ];
+  return [
+    { x: -0.19, y: -0.13 }, { x: 0.19, y: -0.13 },
+    { x: 0.19, y: 0.13 }, { x: -0.19, y: 0.13 },
+  ];
+}
+
+export function evaluateServerBodyStability(input: Omit<SupportStabilityInput, "supportPolygon"> & { motionState: SupportMotionState }): SupportStabilityResult {
+  return evaluateSupportStability({ ...input, supportPolygon: supportPolygonForMotion(input.motionState) });
+}
