@@ -13,3 +13,17 @@ export function parseSpatialEventNotification(payload: string): SpatialEventNoti
     return null;
   }
 }
+
+/**
+ * Routes one PostgreSQL notification to its validated world only.
+ * Invalid payloads are ignored; callback failures do not break the listener.
+ */
+export function dispatchSpatialEventNotification(
+  payload: string,
+  handler: (event: SpatialEventNotification) => void,
+): boolean {
+  const event = parseSpatialEventNotification(payload);
+  if (!event) return false;
+  try { handler(event); } catch {}
+  return true;
+}
